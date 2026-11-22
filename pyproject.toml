@@ -1,0 +1,30 @@
+[project]
+name = "visiongraph"
+version = "0.1.0"
+description = "Agents that watch video: detect, describe, keep the context and act with tools, as a graph of nodes"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+# The core (graph, data, video input, context, tool loop, notifications) only needs Pillow, plus
+# ffmpeg/ffprobe on PATH for decoding. Models come in through the extras.
+dependencies = ["pillow>=9.0"]
+keywords = ["video", "vision", "agents", "llm", "pub-sub", "qwen"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+laya = ["laya>=0.4.29", "torch>=2.4", "torchvision>=0.19"]
+qwen = ["torch>=2.4", "torchvision>=0.19", "transformers>=5.0", "accelerate>=1.0"]
+http = ["httpx>=0.27"]   # OpenAIVisionModel, WebhookChannel
+all = ["visiongraph[laya,qwen,http]"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/visiongraph"]

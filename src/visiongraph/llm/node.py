@@ -1,0 +1,122 @@
+"""The LLM node: keeps the context of the video and answers once it ends, calling tools."""
+
+import json
+import logging
+import time
+
+from ..data import (ContextUpdate, Detection, EndOfStream, Error, Response, ToolRequest, ToolResponse,
+                    VisionResult)
+from ..graph import Node
+from .context import Context
+from .tools import Toolset
+
+log = logging.getLogger(__name__)
+
+
+def _clean(text):
+    """The final answer without tool-call markup the model wrote as text (a half-formed
+    <function=...> call, sometimes after a made-up "user" turn)."""
+    for marker in ("<tool_call>", "<function="):
+        text = text.split(marker, 1)[0]
+    lines = [line for line in text.strip().splitlines() if line.strip() not in ("user", "assistant")]
+    return "\n".join(lines).strip()
+
+
+def error_text(error):
+    return "could not decode this segment" if isinstance(error.exception, ValueError) else "analysis failed"
+
+
+class LLMNode(Node):
+    """Adds one context line per segment: the detection, then (replacing it) the detection plus
+    the vision result, or what went wrong (`error_text`). Publishes ContextUpdate for each.
+
+    On EndOfStream it runs the tool loop once: the system prompt, then `prompt_template` with
+    {context}; each tool call is published as ToolRequest and ToolResponse, and the final answer
+    as Response. With `require_detection` (the default) it only answers when some segment had a
+    detection."""
+
+    def __init__(self, llm, system_prompt, prompt_template="{context}", toolset=None, context=None,
+                 max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, error_text=error_text):
+        self.llm = llm
+        self.system_prompt = system_prompt
+        self.prompt_template = prompt_template
+        self.toolset = toolset or Toolset()
+        self.context = context if context is not None else Context()
+        self.max_turns = max_turns
+        self.max_new_tokens = max_new_tokens
+        self.thinking = thinking
+        self.require_detection = require_detection
+        self.error_text = error_text
+        self.detected = False
+
+    def setup(self):
+        self.subscribe(Detection, self.on_detection)
+        self.subscribe(VisionResult, self.on_vision)
+        self.subscribe(Error, self.on_error)
+        self.subscribe(EndOfStream, self.on_end)
+
+    def _line(self, segment, text):
+        if segment is not None:
+            self.publish(ContextUpdate(self.context.add(segment, text), segment))
+
+    def on_detection(self, d):
+        self.detected = self.detected or d.detected
+        self._line(d.segment, d.short())
+
+    def on_vision(self, v):
+        self._line(v.segment, (v.detection.short() + ": " if v.detection else "") + v.text)
+
+    def on_error(self, e):
+        self._line(e.segment, self.error_text(e))
+
+    def on_end(self, _):
+        if self.require_detection and not self.detected:
+            return
+        self.publish(self.respond())
+
+    def respond(self):
+        started = time.monotonic()
+        messages = [{"role": "system", "content": self.system_prompt},
+                    {"role": "user", "content": self.prompt_template.format(context=self.context.text())}]
+        calls = []
+        done = set()  # (name, arguments) already run: small models tend to repeat a call every turn
+        summary = ""
+        llm_s = tool_s = 0.0
+        tokens = []
+        schemas = self.toolset.schemas()
+        for _ in range(self.max_turns):
+            content, tool_calls, stats = self.llm.chat(messages, tools=schemas, max_new_tokens=self.max_new_tokens,
+                                                       thinking=self.thinking)
+            llm_s += stats["s"]
+            tokens.append(stats)
+            if not tool_calls:
+                summary = content
+                break
+            if all((tc["name"], json.dumps(tc["arguments"], sort_keys=True)) in done for tc in tool_calls):
+                summary = content or "Done: the last turn only repeated tool calls already made."
+                break
+            messages.append({"role": "assistant", "content": content, "tool_calls": [
+                {"type": "function", "function": {"name": tc["name"], "arguments": tc["arguments"]}}
+                for tc in tool_calls
+            ]})
+            for tc in tool_calls:
+                key = (tc["name"], json.dumps(tc["arguments"], sort_keys=True))
+                if key in done:  # don't run it twice (e.g. notify the same person again)
+                    messages.append({"role": "tool", "content": json.dumps(
+                        {"skipped": "already called with these arguments"})})
+                    continue
+                done.add(key)
+                self.publish(ToolRequest(tc["id"], tc["name"], tc["arguments"]))
+                t0 = time.monotonic()
+                result = self.toolset.call(tc["name"], tc["arguments"])
+                tool_s += time.monotonic() - t0
+                calls.append({"name": tc["name"], "arguments": tc["arguments"], "result": result})
+                self.publish(ToolResponse(tc["id"], tc["name"], tc["arguments"], result))
+                messages.append({"role": "tool", "content": json.dumps(result)})
+        else:
+            summary = "Stopped after %d turns." % self.max_turns
+
+        summary = _clean(summary) or (
+            "Called %s." % ", ".join(c["name"] for c in calls) if calls else "No action.")
+        log.info("Response (%.2fs): %s | tools=%s", time.monotonic() - started, summary, [c["name"] for c in calls])
+        return Response(summary, calls, {"llm_s": round(llm_s, 2), "tokens": tokens, "tools_s": round(tool_s, 2)})
