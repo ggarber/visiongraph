@@ -1,5 +1,54 @@
 # Video input
 
+Video gets into a graph in one of two ways:
+- **`CameraSource`**: a camera (or a file), recorded with ffmpeg in chunks;
+- **`StreamSource`**: bytes that arrive from somewhere else, such as an upload or a stream.
+
+Both push `InputVideoSegment`s. A `RingBuffer` can hold them until something is detected.
+
+## CameraSource
+
+`CameraSource(device=None, source=None, chunk_s=4.0, fps=15, max_width=1280, realtime=True, input_args=None, workdir=None)` is a node that records the **default camera** with ffmpeg. Each **chunk** of `chunk_s` seconds is pushed into the graph as soon as it's complete, as an `InputVideoSegment` with mode `REALTIME`. Every chunk is a standalone MP4 (H.264, no audio) that starts with a keyframe.
+
+```python
+camera = CameraSource(chunk_s=4.0)
+graph = Graph([camera, DecodeNode(), ...])
+camera.start()        # once the graph is built
+...
+camera.stop()         # the last, shorter chunk is pushed too
+graph.close()
+camera.cleanup()      # removes the chunk files still on disk
+```
+
+- **Camera input** depends on the platform:
+    - **macOS:** avfoundation. `device` is an index or a name; the default is 0. The terminal needs camera access.
+    - **Linux:** v4l2. `device` is an index or a `/dev/video*` path; the default is `/dev/video0`.
+    - **Windows:** dshow. `device` is the camera's name, and it is required.
+- **`source="video.mp4"`** records a file instead. With `realtime=True` (the default) it's read at its own speed, as if from a camera. The source ends by itself: `camera.finished` is set and `camera.wait()` returns.
+- **`input_args`** replaces the input with any ffmpeg input, such as `["-i", "rtsp://..."]` or `["-f", "lavfi", "-i", "testsrc"]`.
+- **`fps` and `max_width`** limit what is encoded.
+
+## RingBuffer
+
+`RingBuffer(buffer_s=8.0, idle_s=15.0, trigger=True, delete=True)` keeps the last seconds of video and lets it through **only around detections**. This is what a camera does so it doesn't send everything.
+
+- **While idle**, it stores every `InputVideoSegment`, keeping `buffer_s` seconds before the newest one. Older segments drop out, and their files are deleted.
+- **On a `Detection` with `detected=True`** (from a detection node later in the graph), it publishes the stored segments as `ReleasedSegment`s, oldest first, with mode **`BATCH`**. Then it publishes the detected segment and every new one as it arrives, with mode **`REALTIME`**.
+- **After `idle_s` seconds of video without a detection**, it stops and stores again. With `idle_s=None` it never stops once triggered.
+- **`trigger=False`** releases everything as it arrives.
+
+```python
+ring = RingBuffer(buffer_s=8, idle_s=15)
+graph = Graph([camera, ring, ObjectDetectionNode(["person"]),
+               TransportNode("ws://server:8765", send=[ReleasedSegment, EndOfStream])])
+```
+
+- **Put it before the detection node**, so it stores a segment before the detection for that segment arrives.
+- **Released segments are their own type** (`ReleasedSegment`, wrapping the segment) so a `TransportNode` can send just those. The peer receives a plain `InputVideoSegment`.
+- **Files:** with `delete=True`, a released segment's file is deleted when the next segment arrives (it has been sent by then).
+
+This is the chain of the [default client](client.md).
+
 ## StreamSource
 
 `StreamSource(graph, buffered_s=None, batch_s=10.0, realtime_s=4.0, min_s=1.0, workdir=None)` turns an incoming video into `InputVideoSegment`s and pushes them into the graph.

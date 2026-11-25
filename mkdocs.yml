@@ -30,6 +30,7 @@ nav:
       - Tools: tools.md
       - Notifications: notify.md
   - Transport (two machines): transport.md
+  - Default client: client.md
   - Tracing: tracing.md
   - Examples: examples.md
   - API reference: api.md

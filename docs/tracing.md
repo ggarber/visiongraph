@@ -6,19 +6,19 @@ Set the **`TRACE`** environment variable (`1`, `true` or `yes`; `VISIONGRAPH_TRA
 - every node that **handles** it, with how long it took, or how it failed.
 
 ```bash
-TRACE=1 python examples/distributed.py server
+TRACE=1 python examples/distributed/server.py
 ```
 
 ```
 [server] push Detection #0 movement (p=1.00) (from TransportNode(server))
 [server] publish Detection #0 movement (p=1.00) (by queue)
-[server] publish ContextUpdate #0 line='[00:00-00:05 batch] movement (p=1.00)' (by LLMNode)
+[server] publish ContextUpdate #0 line='[00:00-00:04 realtime] movement (p=1.00)' (by LLMNode)
 [server]   TransportNode(server) handled ContextUpdate (0.0 ms)
 [server]   LLMNode handled Detection (0.2 ms)
 ```
 
 - **Reading the lines:**
-  - `push` lines are items handed to the graph from outside its thread: a `StreamSource`, a `TransportNode`, or your code.
+  - `push` lines are items handed to the graph from outside its thread: a `CameraSource`, a `StreamSource`, a `TransportNode`, or your code.
   - `publish … (by queue)` is when the graph takes a pushed item off its queue.
   - `publish … (by <node>)` is a node publishing while it handles something.
 - **Order:** handlers run depth first, so a node's `handled` line comes after everything it published.

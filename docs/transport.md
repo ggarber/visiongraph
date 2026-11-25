@@ -27,6 +27,7 @@ link = TransportNode("ws://0.0.0.0:8765", server=True, send=[ContextUpdate, Tool
 - **Receiving:** data the peer sends is **pushed into the graph**, so local nodes handle it like their own. A server's `LLMNode` gets the client's `Detection`s and adds them to its context. Received items are **never sent back**, so both sides can forward the same types without echoing.
 - **`EndOfStream`:** the peer's isn't pushed, because it would end the graph's stream twice. It sets `link.ended`, and the receiving side closes its graph when it wants to: `graph.close()` then publishes its own `EndOfStream`, so its `LLMNode` answers once.
 - **`link.wait(Response, timeout)`** returns the first item of that type received from the peer, even after the local graph has closed. `link.received(Type)` lists everything received so far.
+- **`on_receive=callback`** is called with everything received, on the transport's thread, e.g. to print the server's answers on a client.
 - **`link.wait_connected(timeout)`** waits for the peer, and `link.close()` sends what is queued, then disconnects.
 
 ## Media travels too
@@ -48,11 +49,14 @@ So the split can happen anywhere in the graph:
 Your own data types travel once registered:
 
 ```python
-from visiongraph.transport import register
+from visiongraph.transport import register, send_as
 
 register(MyEvent)                                   # a dataclass with JSON-friendly fields
 register(MyFrame, encode=lambda f: {...}, decode=lambda data, ctx: MyFrame(...))
+send_as(MyWrapper, lambda w: w.segment)              # sent as another registered type
 ```
+
+`ReleasedSegment` (from a [RingBuffer](video.md#ringbuffer)) is sent that way: the peer receives its `InputVideoSegment`.
 
 ## Transports
 
@@ -63,6 +67,7 @@ register(MyFrame, encode=lambda f: {...}, decode=lambda data, ctx: MyFrame(...))
 
 The node takes a URL or a `Transport` object. Other transports, such as WebRTC data channels or MQTT, implement the same four methods (`start`, `send`, `wait_connected`, `close`) and are picked by URL scheme in `open_transport`.
 
-## Example
+## Examples
 
-[`examples/distributed.py`](examples.md#distributedpy): the client detects objects, the server plans with them in its context.
+- [The default client](client.md): a camera that sends the video around each detection, from the command line or as a class.
+- [`examples/`](examples.md): a `client.py` and a `server.py` for each example. In `distributed/`, the client detects objects and the server plans with them in its context.

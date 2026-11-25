@@ -26,11 +26,14 @@ class TransportNode(Node):
     - `wait(Type, timeout)` returns the first item of that type received from the peer, even
       after this graph has closed (e.g. the server's Response, on the client).
 
+    `on_receive(item)` is called with everything received, on the transport's thread, before it is
+    pushed (e.g. to print the server's answers on a client).
+
     `transport` is a URL (ws://host:port; see transports.open_transport) or a Transport.
     Media travels too: segments as their video file, clips as JPEG frames (see codec.py).
     """
 
-    def __init__(self, transport, server=False, send=(), workdir=None, name=None, **options):
+    def __init__(self, transport, server=False, send=(), workdir=None, name=None, on_receive=None, **options):
         self.transport = transport if isinstance(transport, Transport) else open_transport(transport, server, **options)
         self.server = server
         self.send_types = tuple(send)
@@ -44,6 +47,7 @@ class TransportNode(Node):
         self._received = []
         self._cond = threading.Condition()
         self._ctx = codec.DecodeContext(workdir)
+        self.on_receive = on_receive
 
     def setup(self):
         for t in self.send_types:
@@ -66,6 +70,11 @@ class TransportNode(Node):
         with self._cond:
             self._received.append(item)
             self._cond.notify_all()
+        if self.on_receive is not None:
+            try:
+                self.on_receive(item)
+            except Exception:
+                log.exception("on_receive failed")
         if isinstance(item, EndOfStream):
             self.ended.set()
             return

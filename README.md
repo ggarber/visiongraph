@@ -5,7 +5,8 @@ Agents that watch video. visiongraph detects what's in a video, describes what h
 - **Live or recorded.** Feed it a fragmented MP4 while it arrives (a camera stream, an upload) and segments are analysed before the stream ends. A regular mp4 is cut by time once it's complete.
 - **Cheap first.** A small detector looks at every segment; the vision model only describes segments where something was found.
 - **Local models.** [Laya](https://pypi.org/project/laya/) for detection and Qwen3.5 (transformers) for vision and tool calling, on one GPU, Apple Silicon or the CPU. OpenAI works as a hosted vision model.
-- **Small and hackable.** About 1,500 lines. The core needs only Pillow and ffmpeg. Detectors, vision models and LLMs are small interfaces you can swap for your own.
+- **Camera to server in one command.** `visiongraph-client ws://server:8765` records the default camera in 4 s chunks, runs YOLO, and sends the seconds before and after a person appears (see [the default client](docs/client.md)).
+- **Small and hackable.** About 2,000 lines. The core needs only Pillow and ffmpeg. Detectors, vision models and LLMs are small interfaces you can swap for your own.
 
 visiongraph only moves data between nodes. It knows nothing about HTTP, sessions or where the video comes from: your app builds a graph, feeds it video, and subscribes to the data it cares about.
 
@@ -15,6 +16,8 @@ visiongraph only moves data between nodes. It knows nothing about HTTP, sessions
 pip install visiongraph                 # the core: graph, video input, context, tool loop, notifications
 pip install "visiongraph[laya,qwen]"    # + local detection (Laya) and Qwen3.5 for vision and tools
 pip install "visiongraph[http]"         # + OpenAIVisionModel and WebhookChannel
+pip install "visiongraph[ws]"           # + TransportNode over WebSocket (two machines)
+pip install "visiongraph[yolo]"         # + YoloDetector (OpenCV, no PyTorch)
 ```
 
 Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Until it's on PyPI, install from this folder: `pip install -e "./visiongraph[laya,qwen]"`.
@@ -59,10 +62,12 @@ They are plain dataclasses. An app can define and publish its own types the same
 | package | what |
 |---|---|
 | `graph.py` | `Node`, `Graph` |
-| `video/` | `StreamSource`: cuts a fragmented MP4 into segments while it arrives (batch windows for recorded video, shorter realtime windows for live video), or a regular mp4 by time once it's complete. `DecodeNode`: segment → frames (ffmpeg) |
-| `detection/` | `Detector` interface and `Query` (labels, targets, threshold). `LayaDetector`: Laya in-process, reading a contact sheet of the frames. `DetectionNode` |
+| `video/` | `CameraSource`: records a camera (or a file) with ffmpeg in chunks (4 s by default). `RingBuffer`: keeps the last seconds and releases them, then the live video, around detections. `StreamSource`: cuts a fragmented MP4 into segments while it arrives (batch windows for recorded video, shorter realtime windows for live video), or a regular mp4 by time once it's complete. `DecodeNode`: segment → frames (ffmpeg) |
+| `detection/` | `Detector` interface and `Query` (labels, targets, threshold). `LayaDetector`: Laya in-process, reading a contact sheet of the frames. `DetectionNode` (on decoded clips). `ObjectDetectionNode(objects)`: is any of these objects in a segment, on a client or a server; `YoloDetector` (OpenCV DNN, COCO classes) by default |
 | `vision/` | `VisionModel` interface. `HostedVisionModel` runs a model in this process (e.g. Qwen3.5 through `llm.LocalQwen`); `OpenAIVisionModel` calls OpenAI with the frames as images. `VisionNode` (by default only for segments where something was detected) |
 | `llm/` | `LLM` interface and `LocalQwen` (Qwen3.5 with transformers, plus its `<tool_call>` parser). `Tool` / `Toolset`. `Context`: one line per segment, compacted into a running summary by the LLM when it grows. `LLMNode`: keeps the context and, at the end, runs the tool loop |
+| `transport/` | `TransportNode`: one graph in two processes, over a WebSocket |
+| `client.py` | `Client` and the `visiongraph-client` command: CameraSource ► RingBuffer ► ObjectDetectionNode ► TransportNode |
 | `notify.py` | `Notifier`: throttles what an agent sends (at most N per video, no near-duplicates) and fans it out to channels (`WebhookChannel`, `CallbackChannel`) |
 | `device.py` | picks cuda, mps or cpu |
 
@@ -81,21 +86,43 @@ node.tools.remove("open_gate")
 
 ## Two machines, and tracing
 
-- A **`TransportNode`** (`visiongraph.transport`, `pip install "visiongraph[ws]"`) connects a graph to a graph in another process over a WebSocket, forwarding data and media both ways. One agent can then run part on a camera (decode, detect) and part on a server (describe, plan). It is one node for both sides; `server=True` only makes it listen. See [docs/transport.md](docs/transport.md) and `examples/distributed.py`.
+- A **`TransportNode`** (`visiongraph.transport`, `pip install "visiongraph[ws]"`) connects a graph to a graph in another process over a WebSocket, forwarding data and media both ways. One agent can then run part on a camera (decode, detect) and part on a server (describe, plan). It is one node for both sides; `server=True` only makes it listen. See [docs/transport.md](docs/transport.md) and `examples/distributed/`.
 - **`TRACE=1`** logs every item published in a graph and every node that handles it. See [docs/tracing.md](docs/tracing.md).
+
+## The default client
+
+A camera client ready to run, as a class or from the command line (`pip install "visiongraph[ws,yolo]"`):
+
+```
+CameraSource ──► RingBuffer ──► ObjectDetectionNode ──► TransportNode ═══► server
+(4 s chunks)     (last 8 s)     (YOLO: "person")        (WebSocket)
+```
+
+```bash
+visiongraph-client ws://server:8765 --objects person,dog      # or: python -m visiongraph.client ...
+```
+
+```python
+from visiongraph.client import Client
+Client("ws://server:8765", objects=["person"]).run()            # until Ctrl-C
+```
+
+While nothing is detected, it keeps the last 8 s and sends nothing. When something is detected, it sends those 8 s (mode `batch`), then the live chunks (mode `realtime`) until nothing has been seen for 15 s. The server receives plain `InputVideoSegment`s and its answers are printed. See [docs/client.md](docs/client.md).
 
 ## Examples
 
-- [`examples/print_detections.py`](examples/print_detections.py): a detector and a node of your own, no model or GPU needed.
-- [`examples/distributed.py`](examples/distributed.py): one agent on two machines: the client detects objects, the server plans with them in its context (WebSocket).
-- [`examples/alert_on_person.py`](examples/alert_on_person.py): the full loop: Laya detects a person, Qwen describes what they do, and Qwen decides whether to call a `send_alert` tool (throttled by a `Notifier`).
+One folder per example in [`examples/`](examples/), each with a `server.py` (the analysis) and a `client.py` (the camera, or `--source video.mp4`):
+
+- [`print_detections/`](examples/print_detections/): a detector and a node of your own on the server, no model or GPU needed; the client sends every chunk.
+- [`alert_on_person/`](examples/alert_on_person/): the default client (YOLO) sends the video around each person; the server runs the full loop: Laya detects, Qwen describes, and Qwen decides whether to call a `send_alert` tool (throttled by a `Notifier`).
+- [`distributed/`](examples/distributed/): the client detects objects and sends only the detections; the server plans with them in its context.
 
 ```bash
-python examples/print_detections.py video.mp4
-python examples/alert_on_person.py video.mp4      # needs visiongraph[laya,qwen]; downloads the models once
+python examples/print_detections/server.py                  # ws://0.0.0.0:8765
+python examples/print_detections/client.py --source video.mp4
 ```
 
-In short:
+One process, without a server:
 
 ```python
 from visiongraph import Graph, Response

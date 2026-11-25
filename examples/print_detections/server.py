@@ -1,0 +1,65 @@
+"""A detector and a node of your own, no model or GPU needed: finds the chunks where the picture
+is mostly bright, and sends one context line per chunk back to the client.
+
+    python examples/print_detections/server.py                       # listens on ws://0.0.0.0:8765
+
+Swap `BrightnessDetector` for `LayaDetector` (pip install "visiongraph[laya]") or `YoloDetector`
+(pip install "visiongraph[yolo]") to look for real objects.
+"""
+
+import argparse
+
+from PIL import ImageStat
+
+from visiongraph import ContextUpdate, Detection, Graph, Node
+from visiongraph.detection import DetectionNode, Detector, Query
+from visiongraph.llm import Context
+from visiongraph.transport import TransportNode
+from visiongraph.video import DecodeNode
+
+
+class BrightnessDetector(Detector):
+    """P(bright) = mean luminance of the frames, 0-1."""
+
+    def detect(self, clip, query):
+        p = sum(ImageStat.Stat(f.convert("L")).mean[0] for f in clip.frames) / len(clip.frames) / 255
+        probs = {"bright": round(p, 4), "nothing": round(1 - p, 4)}
+        return Detection(detected=p >= query.threshold, probability=round(p, 4), label_probabilities=probs,
+                         targets=list(query.targets), answers={}, duration_s=clip.duration_s)
+
+
+class Timeline(Node):
+    """A node of your own: one context line per detection."""
+
+    def __init__(self):
+        self.context = Context()
+
+    def setup(self):
+        self.subscribe(Detection, self.on_detection)
+
+    def on_detection(self, d):
+        self.publish(ContextUpdate(self.context.add(d.segment, d.short()), d.segment))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8765)
+    args = p.parse_args()
+
+    link = TransportNode("ws://%s:%d" % (args.host, args.port), server=True, send=[ContextUpdate])
+    graph = Graph([
+        link,                       # the client's chunks come in here, as InputVideoSegments
+        DecodeNode(fps=1.0),
+        DetectionNode(BrightnessDetector(), Query(criteria={}, targets=["bright"], threshold=0.5)),
+        Timeline(),
+    ], name="server")
+    graph.subscribe(ContextUpdate, lambda u: print(u.line, flush=True))
+    print("listening on ws://%s:%d" % (args.host, args.port), flush=True)
+    link.ended.wait()               # the client stopped
+    graph.close()
+    link.close()
+
+
+if __name__ == "__main__":
+    main()

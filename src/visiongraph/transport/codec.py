@@ -15,11 +15,12 @@ import shutil
 import subprocess
 import tempfile
 
-from ..data import (ContextUpdate, Detection, EndOfStream, Error, InputVideoSegment, Response, ToolRequest,
+from ..data import (ContextUpdate, Detection, EndOfStream, Error, InputVideoSegment, ReleasedSegment, Response, ToolRequest,
                     ToolResponse, VideoClip, VisionResult)
 
 _CODECS = {}   # name -> (cls, encode, decode)
 _NAMES = {}    # cls -> name
+_ALIASES = {}  # cls -> function turning an instance into an object of a registered type
 
 
 def register(cls, encode=None, decode=None, name=None):
@@ -32,11 +33,20 @@ def register(cls, encode=None, decode=None, name=None):
     _NAMES[cls] = name
 
 
+def send_as(cls, convert):
+    """Instances of `cls` are sent as `convert(obj)`, an object of a registered type: the peer
+    receives that type (e.g. a ReleasedSegment arrives as its InputVideoSegment)."""
+    _ALIASES[cls] = convert
+
+
 def can_send(cls):
-    return cls in _NAMES
+    return cls in _NAMES or cls in _ALIASES
 
 
 def encode(obj):
+    convert = _ALIASES.get(type(obj))
+    if convert is not None:
+        obj = convert(obj)
     name = _NAMES.get(type(obj))
     if name is None:
         raise TypeError("no codec for %s: register it with visiongraph.transport.register" % type(obj).__name__)
@@ -167,6 +177,7 @@ def _decode_error(data, ctx):
 
 
 register(InputVideoSegment, _encode_segment, _decode_segment)
+send_as(ReleasedSegment, lambda r: r.segment)
 register(VideoClip, _encode_clip, _decode_clip)
 register(Detection, _encode_detection, _decode_detection)
 register(VisionResult, _encode_vision, _decode_vision)

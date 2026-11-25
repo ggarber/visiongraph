@@ -17,3 +17,5 @@ Generated from the docstrings.
 ::: visiongraph.notify
 
 ::: visiongraph.transport
+
+::: visiongraph.client

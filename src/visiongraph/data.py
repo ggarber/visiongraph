@@ -37,6 +37,15 @@ class InputVideoSegment:
 
 
 @dataclass(eq=False)
+class ReleasedSegment:
+    """A segment a RingBuffer let through: the ones it had stored when something was detected
+    (`segment.mode` BATCH), then the live ones (REALTIME) until nothing is detected for a while.
+    It's its own type so a TransportNode can send just these and not every captured segment;
+    the peer receives a plain InputVideoSegment."""
+    segment: InputVideoSegment
+
+
+@dataclass(eq=False)
 class VideoClip:
     """A segment decoded into evenly spaced frames."""
     frames: list                        # PIL RGB images
