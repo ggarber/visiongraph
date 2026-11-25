@@ -29,6 +29,8 @@ nav:
       - LLM and context: llm.md
       - Tools: tools.md
       - Notifications: notify.md
+  - Transport (two machines): transport.md
+  - Tracing: tracing.md
   - Examples: examples.md
   - API reference: api.md
   - Development: development.md

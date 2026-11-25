@@ -33,6 +33,14 @@ Subscribers are called **in the order the nodes were added**. Put nodes that mus
 
 If a handler raises, the graph publishes an `Error` (node name, the data it was handling, the exception, and the segment if there is one) and keeps going. The item's other subscribers still get it. The `LLMNode` turns errors into context lines ("could not decode this segment").
 
+## Tracing
+
+`TRACE=1` logs every item published or pushed and every node that handles it: see [Tracing](tracing.md).
+
+## Across machines
+
+A [TransportNode](transport.md) forwards data, media included, to a graph in another process, so an agent's steps can be split between a camera and a server.
+
 ## Data flow
 
 ```

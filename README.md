@@ -79,9 +79,15 @@ node.tools.remove("open_gate")
 
 `Toolset` is thread-safe: `add(tool, replace=False)` (a duplicate name raises `ValueError`), `remove(name)`, `update(name, **fields)` (atomic; also renames), `clear()`, `get`, `names`, `in`, `len`. A tool removed while the loop runs answers `{"error": "unknown tool"}` if the model still calls it.
 
+## Two machines, and tracing
+
+- A **`TransportNode`** (`visiongraph.transport`, `pip install "visiongraph[ws]"`) connects a graph to a graph in another process over a WebSocket, forwarding data and media both ways. One agent can then run part on a camera (decode, detect) and part on a server (describe, plan). It is one node for both sides; `server=True` only makes it listen. See [docs/transport.md](docs/transport.md) and `examples/distributed.py`.
+- **`TRACE=1`** logs every item published in a graph and every node that handles it. See [docs/tracing.md](docs/tracing.md).
+
 ## Examples
 
 - [`examples/print_detections.py`](examples/print_detections.py): a detector and a node of your own, no model or GPU needed.
+- [`examples/distributed.py`](examples/distributed.py): one agent on two machines: the client detects objects, the server plans with them in its context (WebSocket).
 - [`examples/alert_on_person.py`](examples/alert_on_person.py): the full loop: Laya detects a person, Qwen describes what they do, and Qwen decides whether to call a `send_alert` tool (throttled by a `Notifier`).
 
 ```bash

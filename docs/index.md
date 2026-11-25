@@ -21,6 +21,7 @@ visiongraph only moves data between nodes. It knows nothing about HTTP, sessions
 pip install visiongraph                 # graph, video input, context, tool loop, notifications
 pip install "visiongraph[laya,qwen]"    # + local detection (Laya) and Qwen3.5 for vision and tools
 pip install "visiongraph[http]"         # + OpenAIVisionModel and WebhookChannel
+pip install "visiongraph[ws]"           # + TransportNode over WebSocket (two machines)
 ```
 
 Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`.
@@ -37,6 +38,8 @@ Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`.
 | [LLM and context](llm.md) | `LLM`, `LocalQwen`, `Context` compaction, `LLMNode` |
 | [Tools](tools.md) | `Tool`, `Toolset`, changing tools while the agent runs |
 | [Notifications](notify.md) | `Notifier`, throttling, channels |
+| [Transport](transport.md) | `TransportNode`: one agent split across two machines (e.g. camera and server) over WebSocket |
+| [Tracing](tracing.md) | `TRACE=1`: log every item and every node that handles it |
 | [Examples](examples.md) | runnable examples |
 | [API reference](api.md) | generated from the docstrings |
 | [Development](development.md) | tests, and building these docs |

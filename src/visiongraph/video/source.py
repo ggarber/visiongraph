@@ -51,7 +51,7 @@ class StreamSource:
             f.write(w.data)
         log.info("[%s] window %d (%s %.1f-%s s, %d fragments) queued", self.name, w.index, w.mode,
                  w.start_s, "?" if w.end_s is None else "%.1f" % w.end_s, w.fragments)
-        self.graph.push(InputVideoSegment(w.index, w.mode, w.start_s, w.end_s, path=path,
+        self.graph.push(source=self.name, data=InputVideoSegment(w.index, w.mode, w.start_s, w.end_s, path=path,
                                           fragments=w.fragments, closed_at=w.closed_at))
 
     def close(self, path):
@@ -61,7 +61,7 @@ class StreamSource:
         if self.fragmented:
             return
         for w in time_windows(frames.duration(path), self.buffered_s, self.lengths, self.min_s):
-            self.graph.push(InputVideoSegment(w.index, w.mode, w.start_s, w.end_s, path=path, cut=True,
+            self.graph.push(source=self.name, data=InputVideoSegment(w.index, w.mode, w.start_s, w.end_s, path=path, cut=True,
                                               closed_at=self.clock()))
 
     def cleanup(self):
