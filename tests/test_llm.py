@@ -1,5 +1,6 @@
 """The LLM node: one context line per segment, and the tool loop at the end of the stream."""
 
+import threading
 import unittest
 
 from visiongraph import Detection, Graph, InputVideoSegment, Response, ToolResponse, VisionResult
@@ -64,6 +65,92 @@ class ParseToolCallsTest(unittest.TestCase):
         content, calls = parse_tool_calls(text)
         self.assertEqual(content, "Someone is at the door.")
         self.assertEqual([(c["name"], c["arguments"]) for c in calls], [("send_alert", {"severity": "warning", "count": 2})])
+
+
+
+def tool(name, fn=lambda a: {"ok": True}):
+    return Tool(name, "Tool " + name, {"type": "object"}, fn)
+
+
+class ToolsetTest(unittest.TestCase):
+    def test_add_remove_update(self):
+        ts = Toolset([tool("a")])
+        ts.add(tool("b"))
+        self.assertEqual(ts.names(), ["a", "b"])
+        with self.assertRaises(ValueError):
+            ts.add(tool("a"))  # same name
+        ts.add(tool("a", lambda a: "new"), replace=True)
+        self.assertEqual(ts.call("a", {}), "new")
+        ts.update("b", description="Better")
+        self.assertEqual(ts.get("b").description, "Better")
+        ts.update("b", name="c")  # rename keeps the order
+        self.assertEqual(ts.names(), ["a", "c"])
+        self.assertIsNotNone(ts.remove("a"))
+        self.assertIsNone(ts.remove("a"))
+        self.assertEqual(ts.call("a", {}), {"error": "unknown tool a"})
+        with self.assertRaises(KeyError):
+            ts.update("zzz", description="x")
+        with self.assertRaises(ValueError):
+            Toolset([tool("x"), tool("x")])  # duplicates aren't silently dropped
+
+    def test_snapshot_does_not_change_the_set(self):
+        ts = Toolset([tool("a")])
+        ts.tools.pop("a")
+        self.assertIn("a", ts)
+
+
+class DynamicToolsTest(unittest.TestCase):
+    """Tools given to the node's constructor, then changed while it runs."""
+
+    class ScriptedLLM:
+        def __init__(self, replies):
+            self.replies, self.offered = list(replies), []
+
+        def chat(self, messages, tools=None, **kw):
+            self.offered.append(sorted(t["function"]["name"] for t in tools))
+            content, calls = self.replies.pop(0)
+            return content, calls, {"s": 0.0}
+
+    def run_node(self, node):
+        g = Graph([node])
+        out = []
+        g.subscribe(Response, out.append)
+        g.push(detection(InputVideoSegment(0, "batch", 0.0, 10.0)))
+        g.close(5)
+        return out[-1]
+
+    def test_constructor_accepts_a_list_and_keeps_a_given_toolset(self):
+        empty = Toolset()
+        self.assertIs(LLMNode(self.ScriptedLLM([]), "s", toolset=empty).tools, empty)
+        node = LLMNode(self.ScriptedLLM([]), "s", toolset=[tool("a")])
+        self.assertEqual(node.tools.names(), ["a"])
+        self.assertIs(node.toolset, node.tools)
+
+    def test_tool_added_by_a_tool_is_offered_on_the_next_turn(self):
+        node = LLMNode(None, "s", toolset=[])
+
+        def unlock(_):
+            node.tools.add(tool("open_gate"))
+            node.tools.remove("unlock")
+            return {"unlocked": True}
+
+        node.tools.add(tool("unlock", unlock))
+        node.llm = self.ScriptedLLM([
+            ("", [{"id": "1", "name": "unlock", "arguments": {}}]),
+            ("", [{"id": "2", "name": "open_gate", "arguments": {}}]),
+            ("Done.", []),
+        ])
+        response = self.run_node(node)
+        self.assertEqual(node.llm.offered, [["unlock"], ["open_gate"], ["open_gate"]])
+        self.assertEqual([c["name"] for c in response.tool_calls], ["unlock", "open_gate"])
+
+    def test_changed_from_another_thread_before_the_step_runs(self):
+        node = LLMNode(self.ScriptedLLM([("Nothing to do.", [])]), "s", toolset=[tool("a")])
+        t = threading.Thread(target=lambda: (node.tools.add(tool("b")), node.tools.update("a", description="A2")))
+        t.start(); t.join()
+        self.run_node(node)
+        self.assertEqual(node.llm.offered, [["a", "b"]])
+        self.assertEqual(node.tools.get("a").description, "A2")
 
 
 if __name__ == "__main__":

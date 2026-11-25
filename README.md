@@ -66,6 +66,19 @@ They are plain dataclasses. An app can define and publish its own types the same
 | `notify.py` | `Notifier`: throttles what an agent sends (at most N per video, no near-duplicates) and fans it out to channels (`WebhookChannel`, `CallbackChannel`) |
 | `device.py` | picks cuda, mps or cpu |
 
+## Tools
+
+The `LLMNode` (the planning step) gets its tools when it is built, as a list of `Tool`s or a `Toolset`, and they can be changed at any time after: from any thread, or from inside a tool while the step's tool loop runs. The loop reads the set at every turn, so a change is offered to the model on its next turn.
+
+```python
+node = LLMNode(qwen, "You watch a camera.", toolset=[alert])            # a list or a Toolset
+node.tools.add(Tool("open_gate", "Open the gate.", {"type": "object"}, open_gate))
+node.tools.update("send_alert", description="Notify the owner, only for intruders.")
+node.tools.remove("open_gate")
+```
+
+`Toolset` is thread-safe: `add(tool, replace=False)` (a duplicate name raises `ValueError`), `remove(name)`, `update(name, **fields)` (atomic; also renames), `clear()`, `get`, `names`, `in`, `len`. A tool removed while the loop runs answers `{"error": "unknown tool"}` if the model still calls it.
+
 ## Examples
 
 - [`examples/print_detections.py`](examples/print_detections.py): a detector and a node of your own, no model or GPU needed.

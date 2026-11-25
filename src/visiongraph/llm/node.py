@@ -33,14 +33,19 @@ class LLMNode(Node):
     On EndOfStream it runs the tool loop once: the system prompt, then `prompt_template` with
     {context}; each tool call is published as ToolRequest and ToolResponse, and the final answer
     as Response. With `require_detection` (the default) it only answers when some segment had a
-    detection."""
+    detection.
+
+    Tools: `toolset` is a Toolset or an iterable of Tools (or None). The set is `node.tools` and can
+    be changed at any time, from any thread, with node.tools.add / remove / update / clear: the tool
+    loop reads it at every turn, so a change made while it runs (even by one of its tools) is
+    offered to the model on its next turn. A tool removed mid-loop answers {"error": "unknown tool"}."""
 
     def __init__(self, llm, system_prompt, prompt_template="{context}", toolset=None, context=None,
                  max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, error_text=error_text):
         self.llm = llm
         self.system_prompt = system_prompt
         self.prompt_template = prompt_template
-        self.toolset = toolset or Toolset()
+        self.tools = Toolset.of(toolset)
         self.context = context if context is not None else Context()
         self.max_turns = max_turns
         self.max_new_tokens = max_new_tokens
@@ -74,6 +79,11 @@ class LLMNode(Node):
             return
         self.publish(self.respond())
 
+    @property
+    def toolset(self):
+        """The same Toolset as `tools` (the name used before tools could change at runtime)."""
+        return self.tools
+
     def respond(self):
         started = time.monotonic()
         messages = [{"role": "system", "content": self.system_prompt},
@@ -83,8 +93,8 @@ class LLMNode(Node):
         summary = ""
         llm_s = tool_s = 0.0
         tokens = []
-        schemas = self.toolset.schemas()
         for _ in range(self.max_turns):
+            schemas = self.tools.schemas()  # every turn: the set may have changed since the last one
             content, tool_calls, stats = self.llm.chat(messages, tools=schemas, max_new_tokens=self.max_new_tokens,
                                                        thinking=self.thinking)
             llm_s += stats["s"]
@@ -108,7 +118,7 @@ class LLMNode(Node):
                 done.add(key)
                 self.publish(ToolRequest(tc["id"], tc["name"], tc["arguments"]))
                 t0 = time.monotonic()
-                result = self.toolset.call(tc["name"], tc["arguments"])
+                result = self.tools.call(tc["name"], tc["arguments"])
                 tool_s += time.monotonic() - t0
                 calls.append({"name": tc["name"], "arguments": tc["arguments"], "result": result})
                 self.publish(ToolResponse(tc["id"], tc["name"], tc["arguments"], result))
