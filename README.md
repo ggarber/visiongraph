@@ -119,6 +119,15 @@ graph.close()               # EndOfStream, then waits for the answer
 source.cleanup()
 ```
 
+## Documentation
+
+The full docs are Markdown in [`docs/`](docs/index.md): concepts, every step, tools, notifications, examples and an API reference generated from the docstrings. They build into an HTML site with [MkDocs](https://www.mkdocs.org/) (Material theme, [mkdocstrings](https://mkdocstrings.github.io/) for the API):
+
+```bash
+make docs          # HTML into site/   (uv run --group docs mkdocs build --strict)
+make docs-serve    # live preview at http://127.0.0.1:8000
+```
+
 ## Tests
 
 No models needed (the video tests need ffmpeg):

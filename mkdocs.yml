@@ -1,0 +1,53 @@
+site_name: visiongraph
+site_description: Agents that watch video, as a graph of nodes
+repo_url: https://github.com/ggarber/claudecam
+edit_uri: edit/main/visiongraph/docs/
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/brightness-7, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/brightness-4, name: Light mode}
+
+nav:
+  - Overview: index.md
+  - Concepts: concepts.md
+  - Data: data.md
+  - Steps:
+      - Video input: video.md
+      - Detection: detection.md
+      - Vision: vision.md
+      - LLM and context: llm.md
+      - Tools: tools.md
+      - Notifications: notify.md
+  - Examples: examples.md
+  - API reference: api.md
+  - Development: development.md
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_source: false
+            show_root_heading: true
+            members_order: source
+            docstring_style: google
