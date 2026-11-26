@@ -116,6 +116,8 @@ One folder per example in [`examples/`](examples/), each with a `server.py` (the
 - [`print_detections/`](examples/print_detections/): a detector and a node of your own on the server, no model or GPU needed; the client sends every chunk.
 - [`alert_on_person/`](examples/alert_on_person/): the default client (YOLO) sends the video around each person; the server runs the full loop: Laya detects, Qwen describes, and Qwen decides whether to call a `send_alert` tool (throttled by a `Notifier`).
 - [`distributed/`](examples/distributed/): the client detects objects and sends only the detections; the server plans with them in its context.
+- [`occupancy/`](examples/occupancy/): the client sends its YOLO detections with their boxes; the server counts people per chunk, alerts over a limit (throttled by a `Notifier`) and answers with the totals.
+- [`dynamic_tools/`](examples/dynamic_tools/): a planner whose tools change while it runs: calling `arm` adds `sound_alarm` mid tool loop, or a timer arms it from another thread.
 
 ```bash
 python examples/print_detections/server.py                  # ws://0.0.0.0:8765

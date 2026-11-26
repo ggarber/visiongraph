@@ -15,6 +15,8 @@ The client runs until Ctrl-C, `--duration S`, or the end of its `--source` file.
 | `print_detections` | sends every chunk | its own detector and node, no model |
 | `alert_on_person` | the [default client](client.md): YOLO, then the video around each person | Laya + Qwen: detect, describe, alert |
 | `distributed` | detects, and sends only the detections | plans with the detections in its context |
+| `occupancy` | the default client, also sending its YOLO detections (with boxes) | counts people per chunk, alerts over a limit, totals at the end; no model |
+| `dynamic_tools` | sends every chunk | a planner whose tools change while it runs (`arm` adds `sound_alarm`) |
 
 ## print_detections
 
@@ -69,3 +71,51 @@ server  response   Alerted the owner.
 No model is needed by default:
 - **Detection:** a motion detector. `--detector yolo --objects person` uses YOLO on the client instead.
 - **Planning:** a rule-based stand-in for the LLM. `--llm qwen` uses Qwen3.5 on the server instead.
+
+## occupancy
+
+Counting people, with no model on the server:
+
+- The **client** is the [default client](client.md) with `send=[Detection]`. Every chunk's YOLO detection goes to the server, boxes included, even while the ring buffer holds the video back. With `idle_s=None`, once someone appears it keeps sending.
+- The **server** is a node of its own, `Occupancy`. It counts the people in each chunk: the most "person" boxes in any one frame. It sends a context line per chunk ("nobody", "1 person", "2 people") and alerts through a `Notifier` when more than `--max-people` are in view. The Notifier drops near-duplicate alerts and stops after 3. At the end of the stream it answers with the totals.
+
+```bash
+pip install "visiongraph[ws,yolo]"
+python examples/occupancy/server.py --max-people 1      # alert when more than 1 person is in view
+python examples/occupancy/client.py --source video.mp4
+```
+
+With `--max-people 0`, on a hallway clip with one person passing three times:
+
+```
+[00:04-00:08 realtime] nobody
+[00:08-00:12 realtime] 1 person
+*** ALERT [warning] 1 person at 00:08 (more than 0)
+...
+[00:48-00:52 realtime] 1 person          (the same alert again: dropped as a near-duplicate)
+Answer: Occupied 00:12 of 01:11; at most 1 person at once.
+```
+
+## dynamic_tools
+
+[Tools](tools.md) that change while the agent runs. The planner always has `arm` and `disarm`; `sound_alarm` only exists while the system is armed. Two things change the tools:
+
+- **The LLM itself:** calling `arm` adds `sound_alarm` to the `Toolset` in the middle of the tool loop. The loop re-reads the tools every turn, so the model gets it on its next turn.
+- **Another thread:** `--armed-after S` arms the system from a timer, as a schedule or a phone app would. A `Toolset` is thread-safe.
+
+The server detects motion itself with an `ObjectDetectionNode` and a small detector of its own, so the client sends every chunk.
+
+```bash
+python examples/dynamic_tools/server.py                    # or --armed-after 10, or --llm qwen
+python examples/dynamic_tools/client.py --source video.mp4
+```
+
+```
+server  ARMED      tools now: ['arm', 'disarm', 'sound_alarm']
+server  tool       arm {'armed': True}
+server  *** SIREN *** movement while armed
+server  tool       sound_alarm {'sounded': True}
+server  answer     Done: arm, sound_alarm.
+```
+
+No model is needed by default: a rule-based stand-in for the LLM uses only the tools it's offered on each turn. `--llm qwen` plans with Qwen3.5 instead.
