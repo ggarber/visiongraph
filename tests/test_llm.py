@@ -53,6 +53,33 @@ class LLMNodeTest(unittest.TestCase):
                          "repeated tool calls already made.", ["send_alert"]))
         self.assertEqual(sum(isinstance(o, ToolResponse) for o in out), 1)
 
+    def test_transcript_has_every_message_and_reply(self):
+        alert = Tool("send_alert", "Alert", {"type": "object"}, lambda a: {"ok": True})
+        call = {"id": "c1", "name": "send_alert", "arguments": {"message": "hi"}}
+        llm = FakeLLM([("Alerting.", [call]), ("Alerted.", [])])
+        s0 = InputVideoSegment(0, "batch", 0.0, 10.0)
+        node, _ = self.run_graph(llm, [detection(s0)], [alert])
+        t = node.transcript
+        self.assertEqual([(m["role"], m.get("turn")) for m in t],
+                         [("system", None), ("user", None), ("assistant", 0), ("tool", 0), ("assistant", 1)])
+        self.assertEqual(t[0]["content"], "system")
+        self.assertEqual(t[1]["content"], llm.prompts[0][1]["content"])
+        self.assertEqual(t[2]["content"], "Alerting.")
+        self.assertEqual(t[2]["tool_calls"], [{"id": "c1", "name": "send_alert", "arguments": {"message": "hi"}}])
+        self.assertEqual((t[3]["name"], t[3]["tool_call_id"], t[3]["content"]), ("send_alert", "c1", '{"ok": true}'))
+        self.assertEqual((t[4]["content"], t[4]["tool_calls"]), ("Alerted.", []))
+        # the model got the same conversation, without the transcript's extra fields
+        self.assertEqual([m["role"] for m in llm.prompts[1]], ["system", "user", "assistant", "tool"])
+        self.assertNotIn("turn", llm.prompts[1][3])
+
+    def test_transcript_marks_a_reply_that_only_repeats_calls(self):
+        call = {"id": "c1", "name": "send_alert", "arguments": {}}
+        alert = Tool("send_alert", "Alert", {"type": "object"}, lambda a: {"ok": True})
+        node, _ = self.run_graph(FakeLLM([("", [call]), ("", [call])]),
+                                 [detection(InputVideoSegment(0, "batch", 0.0, 10.0))], [alert])
+        self.assertTrue(node.transcript[-1]["repeated"])
+        self.assertEqual(sum(m["role"] == "tool" for m in node.transcript), 1)
+
     def test_no_response_without_detection(self):
         node, out = self.run_graph(FakeLLM([]), [detection(InputVideoSegment(0, "batch", 0.0, 10.0), False)])
         self.assertFalse(any(isinstance(o, Response) for o in out))

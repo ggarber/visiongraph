@@ -33,6 +33,22 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(c.lines(), ["[00:00-00:40 summary] summary 2",
                                      "[00:40-00:50 batch] line 4", "[00:50-01:00 batch] line 5"])
 
+    def test_history_keeps_compacted_lines_and_marks_compactions(self):
+        c = Context(lambda previous, lines: "summary", compact_at=3, keep_recent=1)
+        c.add(seg(0), "first")
+        c.add(seg(0), "first, described")  # replaced: only the latest version is kept
+        for i in range(1, 4):
+            c.add(seg(i), "line %d" % i)
+        h = c.history()
+        self.assertEqual([e["type"] for e in h], ["line", "line", "line", "compaction", "line"])
+        self.assertEqual(h[0]["text"], "[00:00-00:10 batch] first, described")
+        self.assertEqual((h[3]["windows"], h[3]["summary"], h[3]["start_s"], h[3]["end_s"]), ([0, 1], "summary", 0.0, 20.0))
+        self.assertEqual(h[4], {"type": "line", "window": 3, "start_s": 30.0, "end_s": 40.0,
+                                "text": "[00:30-00:40 batch] line 3"})
+        self.assertEqual(len(c.lines()), 3)  # the context itself is compacted
+        h[0]["text"] = "changed"
+        self.assertEqual(c.history()[0]["text"], "[00:00-00:10 batch] first, described")  # copies
+
     def test_failed_compaction_loses_nothing(self):
         def summarize(previous, lines):
             raise RuntimeError("model down")
@@ -42,6 +58,8 @@ class ContextTest(unittest.TestCase):
             c.add(seg(i), "line %d" % i)
         self.assertEqual(len(c.lines()), 3)
         self.assertEqual(c.compactions[0]["error"], "RuntimeError: model down")
+        failed = [e for e in c.history() if e["type"] == "compaction"]
+        self.assertEqual((failed[0]["summary"], failed[0]["error"]), (None, "RuntimeError: model down"))
 
 
 if __name__ == "__main__":

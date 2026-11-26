@@ -39,3 +39,26 @@
 - A call already made with the same arguments isn't run again. Small models tend to repeat a call every turn.
 - With `require_detection` (the default), it only answers when some segment had a detection.
 - Tools: see [Tools](tools.md).
+
+## Transcript and history
+
+Two cheap, always-on records show the whole session as the planner saw it, for logging or storing:
+
+- `node.transcript` is the conversation of the last tool loop: every message sent to the model and every reply, in order. It is `None` until the loop runs, and fills as the loop goes, so after a failure it holds what happened up to it.
+
+    | Entry | Fields |
+    | --- | --- |
+    | system and user prompts | `role` (`system` or `user`), `content` |
+    | a reply of the model | `role: "assistant"`, `turn`, `content` (raw, before cleaning), `tool_calls` `[{id, name, arguments}]`, `stats`; `repeated: True` when it only repeated calls already made, so the loop stopped without running them |
+    | a tool result | `role: "tool"`, `turn`, `tool_call_id`, `name`, `content` (the result as sent, JSON text) |
+
+- `context.history()` is everything the `Context` ever held, uncompacted, in the order it happened: `{"type": "line", "window", "start_s", "end_s", "text"}` per window (its latest line, kept after it was folded into a summary) and `{"type": "compaction", "windows", "summary", "start_s", "end_s", "error"}` per compaction (if it failed, `summary` is `None` and `error` says why). It costs one short string per window.
+
+```python
+node = LLMNode(llm, "You watch a door.", "Timeline:\n{context}", tools, Context(summarize, compact_at=30))
+...  # run the graph
+for m in node.transcript:
+    print(m["role"], m.get("name") or "", m["content"][:80])
+for e in node.context.history():
+    print(e["text"] if e["type"] == "line" else "-- compacted %s: %s" % (e["windows"], e["summary"]))
+```

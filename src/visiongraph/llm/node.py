@@ -38,7 +38,18 @@ class LLMNode(Node):
     Tools: `toolset` is a Toolset or an iterable of Tools (or None). The set is `node.tools` and can
     be changed at any time, from any thread, with node.tools.add / remove / update / clear: the tool
     loop reads it at every turn, so a change made while it runs (even by one of its tools) is
-    offered to the model on its next turn. A tool removed mid-loop answers {"error": "unknown tool"}."""
+    offered to the model on its next turn. A tool removed mid-loop answers {"error": "unknown tool"}.
+
+    Transcript: `node.transcript` is the conversation of the last tool loop, every message sent to
+    the model and every reply, in order (None until the loop runs; filled as it goes, so it holds
+    what happened up to a failure too). Each entry is a dict:
+      {"role": "system" | "user", "content"}
+      {"role": "assistant", "turn", "content", "tool_calls": [{id, name, arguments}], "stats",
+       "repeated"?}  the model's raw reply; "repeated": True when it only repeated calls already
+                     made, so the loop stopped without running them
+      {"role": "tool", "turn", "tool_call_id", "name", "content"}  the result as sent (JSON text)
+    Together with `context.history()` (every context line, also those compacted since) it is the
+    whole session as the planner saw it."""
 
     def __init__(self, llm, system_prompt, prompt_template="{context}", toolset=None, context=None,
                  max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, error_text=error_text):
@@ -53,6 +64,7 @@ class LLMNode(Node):
         self.require_detection = require_detection
         self.error_text = error_text
         self.detected = False
+        self.transcript = None
 
     def setup(self):
         self.subscribe(Detection, self.on_detection)
@@ -93,16 +105,21 @@ class LLMNode(Node):
         summary = ""
         llm_s = tool_s = 0.0
         tokens = []
-        for _ in range(self.max_turns):
+        transcript = self.transcript = [dict(m) for m in messages]
+        for turn in range(self.max_turns):
             schemas = self.tools.schemas()  # every turn: the set may have changed since the last one
             content, tool_calls, stats = self.llm.chat(messages, tools=schemas, max_new_tokens=self.max_new_tokens,
                                                        thinking=self.thinking)
             llm_s += stats["s"]
             tokens.append(stats)
+            reply = {"role": "assistant", "turn": turn, "content": content, "stats": stats, "tool_calls": [
+                {"id": tc.get("id"), "name": tc["name"], "arguments": tc["arguments"]} for tc in tool_calls or ()]}
+            transcript.append(reply)
             if not tool_calls:
                 summary = content
                 break
             if all((tc["name"], json.dumps(tc["arguments"], sort_keys=True)) in done for tc in tool_calls):
+                reply["repeated"] = True
                 summary = content or "Done: the last turn only repeated tool calls already made."
                 break
             messages.append({"role": "assistant", "content": content, "tool_calls": [
@@ -112,17 +129,18 @@ class LLMNode(Node):
             for tc in tool_calls:
                 key = (tc["name"], json.dumps(tc["arguments"], sort_keys=True))
                 if key in done:  # don't run it twice (e.g. notify the same person again)
-                    messages.append({"role": "tool", "content": json.dumps(
-                        {"skipped": "already called with these arguments"})})
-                    continue
-                done.add(key)
-                self.publish(ToolRequest(tc["id"], tc["name"], tc["arguments"]))
-                t0 = time.monotonic()
-                result = self.tools.call(tc["name"], tc["arguments"])
-                tool_s += time.monotonic() - t0
-                calls.append({"name": tc["name"], "arguments": tc["arguments"], "result": result})
-                self.publish(ToolResponse(tc["id"], tc["name"], tc["arguments"], result))
-                messages.append({"role": "tool", "content": json.dumps(result)})
+                    result = {"skipped": "already called with these arguments"}
+                else:
+                    done.add(key)
+                    self.publish(ToolRequest(tc["id"], tc["name"], tc["arguments"]))
+                    t0 = time.monotonic()
+                    result = self.tools.call(tc["name"], tc["arguments"])
+                    tool_s += time.monotonic() - t0
+                    calls.append({"name": tc["name"], "arguments": tc["arguments"], "result": result})
+                    self.publish(ToolResponse(tc["id"], tc["name"], tc["arguments"], result))
+                message = {"role": "tool", "content": json.dumps(result)}
+                messages.append(message)
+                transcript.append(dict(message, turn=turn, tool_call_id=tc.get("id"), name=tc["name"]))
         else:
             summary = "Stopped after %d turns." % self.max_turns
 

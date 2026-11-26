@@ -11,6 +11,10 @@ newest `keep_recent` are kept as they are, and the older ones are folded, togeth
 the previous summary, into one summary by a short LLM call (`summarize`). The summary is then the
 first line:
   [00:00-01:20 summary] One adult in a purple hoodie and glasses sat at the table the whole time ...
+
+`history()` is everything the context ever held, uncompacted: every window's line (its latest
+version), including those since folded into a summary, and each compaction, in the order they
+happened. It costs one short string per window.
 """
 
 import logging
@@ -36,6 +40,8 @@ class Context:
         self.summary = None        # text of the summary of the compacted windows, or None
         self.summary_span = None   # (start_s, end_s) of the media it covers
         self.compactions = []      # {"lines", "seconds", "error"} per compaction, for the timings
+        self._history = []         # every line and compaction, in order (see history())
+        self._history_at = {}      # window index -> its line entry in _history
 
     def add(self, segment, text):
         """Sets the line of `segment` (data.InputVideoSegment), replacing any earlier one."""
@@ -45,6 +51,11 @@ class Context:
         with self._lock:
             self._lines[segment.index] = line
             self._spans[segment.index] = (segment.start_s, end_s)
+            entry = self._history_at.get(segment.index)
+            if entry is None:
+                entry = self._history_at[segment.index] = {"type": "line", "window": segment.index}
+                self._history.append(entry)
+            entry.update(start_s=segment.start_s, end_s=end_s, text=line)
             due = self.summarize is not None and len(self._lines) >= self.compact_at
         if due:
             self.compact()
@@ -67,8 +78,12 @@ class Context:
                 summary = " ".join(str(self.summarize(previous, lines)).split())
             except Exception as e:  # keep the lines: nothing is lost, the next add retries
                 log.warning("Context compaction of %d lines failed: %s: %s", len(lines), type(e).__name__, e)
+                error = "%s: %s" % (type(e).__name__, e)
                 self.compactions.append({"lines": len(lines), "seconds": round(time.monotonic() - started, 2),
-                                         "error": "%s: %s" % (type(e).__name__, e)})
+                                         "error": error})
+                with self._lock:
+                    self._history.append({"type": "compaction", "windows": list(old), "summary": None,
+                                          "start_s": None, "end_s": None, "error": error})
                 return
             if not summary:
                 return
@@ -83,6 +98,8 @@ class Context:
                     del self._lines[i]
                     del self._spans[i]
                 self.summary, self.summary_span = summary, (start, end)
+                self._history.append({"type": "compaction", "windows": list(old), "summary": summary,
+                                      "start_s": start, "end_s": end, "error": None})
             seconds = round(time.monotonic() - started, 2)
             self.compactions.append({"lines": len(lines), "seconds": seconds, "error": None})
             log.info("Context compacted: %d lines into a summary of %s-%s (%.2fs)", len(lines),
@@ -97,6 +114,17 @@ class Context:
                 out.insert(0, "[%s-%s summary] %s" % (fmt_time(self.summary_span[0]),
                                                       fmt_time(self.summary_span[1]), self.summary))
             return out
+
+    def history(self):
+        """Everything the context ever held, uncompacted, in the order it happened. A list of copies of:
+
+        - `{"type": "line", "window", "start_s", "end_s", "text"}`: a window's line (its latest
+          version), kept even after it was folded into a summary.
+        - `{"type": "compaction", "windows", "summary", "start_s", "end_s", "error"}`: a compaction
+          that folded those windows (and the previous summary) into `summary`, covering
+          start_s-end_s. If it failed, `summary` is None and `error` says why (the lines were kept)."""
+        with self._lock:
+            return [dict(e, windows=list(e["windows"])) if "windows" in e else dict(e) for e in self._history]
 
     def text(self):
         return "\n".join(self.lines())
