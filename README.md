@@ -27,9 +27,8 @@ Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Until it's on PyPI, install
 ```
 StreamSource: fMP4 bytes -> InputVideoSegment, pushed into the graph
 
-Graph (one dispatch thread):
-  InputVideoSegment -> DecodeNode    -> VideoClip
-  VideoClip         -> DetectionNode -> Detection
+Graph (one dispatch thread, running an asyncio loop):
+  InputVideoSegment -> DetectionNode -> VideoClip (await segment.decode()), then Detection (.clip set)
   Detection         -> LLMNode       (adds the segment's context line) -> ContextUpdate
   Detection         -> VisionNode    (only if detected) -> VisionResult
   VisionResult      -> LLMNode       (replaces the line with detection + description) -> ContextUpdate
@@ -37,7 +36,8 @@ Graph (one dispatch thread):
 ```
 
 - **Nodes subscribe to data types and publish data objects.** A node doesn't know who consumes what it publishes, so nodes can be added, removed or swapped without touching the others.
-- **One dispatch thread per graph.** Items pushed from outside (`graph.push`) are queued and handled one at a time. `publish` inside a handler calls every subscriber right away, depth first, so one segment goes through the whole graph before the next one starts. Handlers never run at the same time, and nodes need no locks.
+- **One dispatch thread per graph**, running an asyncio event loop. Items pushed from outside (`graph.push`) are queued and handled one at a time, in order. Handlers are plain functions or `async def` coroutines, awaited one after the other. `await self.publish(item)` dispatches to every subscriber right away, depth first (a `publish` that isn't awaited is dispatched as soon as the handler returns), so one segment goes through the whole graph before the next one starts. Handlers never run at the same time, and nodes need no locks.
+- **Segments decode themselves.** `clip = await segment.decode(fps, max_count, max_px)` runs ffmpeg in a worker thread once per set of options; every node asking for the same options shares that clip.
 - **Subscribers are called in the order the nodes were added.** Put nodes that must see an item first earlier in the list. For example, a node that reports a detection goes before the `VisionNode` that spends seconds describing it.
 - **A handler that raises doesn't stop the graph.** An `Error` (node, data, exception, segment) is published instead, and the item's other subscribers still get it.
 
@@ -46,7 +46,7 @@ Graph (one dispatch thread):
 | type | published by | what |
 |---|---|---|
 | `InputVideoSegment` | `video.StreamSource` (or you) | a piece of video: index, `batch`/`realtime` mode, start/end, file, per-step `timings` |
-| `VideoClip` | `video.DecodeNode` | the segment's frames, sampled once and shared by every model |
+| `VideoClip` | `InputVideoSegment.decode()`, published by `detection.DetectionNode` | the segment's frames, sampled once and shared by every model |
 | `Detection` | `detection.DetectionNode` | label probabilities, `detected`, `objects()`, `short()`, `summary()` |
 | `VisionResult` | `vision.VisionNode` | the vision model's description of the segment |
 | `ContextUpdate` | `llm.LLMNode` | the context line for a segment |
@@ -62,8 +62,8 @@ They are plain dataclasses. An app can define and publish its own types the same
 | package | what |
 |---|---|
 | `graph.py` | `Node`, `Graph` |
-| `video/` | `CameraSource`: records a camera (or a file) with ffmpeg in chunks (4 s by default). `RingBuffer`: keeps the last seconds and releases them, then the live video, around detections. `StreamSource`: cuts a fragmented MP4 into segments while it arrives (batch windows for recorded video, shorter realtime windows for live video), or a regular mp4 by time once it's complete. `DecodeNode`: segment → frames (ffmpeg) |
-| `detection/` | `Detector` interface and `Query` (labels, targets, threshold). `LayaDetector`: Laya in-process, reading a contact sheet of the frames. `DetectionNode` (on decoded clips). `ObjectDetectionNode(objects)`: is any of these objects in a segment, on a client or a server; `YoloDetector` (OpenCV DNN, COCO classes) by default |
+| `video/` | `CameraSource`: records a camera (or a file) with ffmpeg in chunks (4 s by default). `RingBuffer`: keeps the last seconds and releases them, then the live video, around detections. `StreamSource`: cuts a fragmented MP4 into segments while it arrives (batch windows for recorded video, shorter realtime windows for live video), or a regular mp4 by time once it's complete. (A segment decodes itself into frames: `await segment.decode()`.) |
+| `detection/` | `Detector` interface and `Query` (labels, targets, threshold). `LayaDetector`: Laya in-process, reading a contact sheet of the frames. `DetectionNode` (decodes each segment, publishes the clip and the detection). `ObjectDetectionNode(objects)`: is any of these objects in a segment, on a client or a server; `YoloDetector` (OpenCV DNN, COCO classes) by default |
 | `vision/` | `VisionModel` interface. `HostedVisionModel` runs a model in this process (e.g. Qwen3.5 through `llm.LocalQwen`); `OpenAIVisionModel` calls OpenAI with the frames as images. `VisionNode` (by default only for segments where something was detected) |
 | `llm/` | `LLM` interface and `LocalQwen` (Qwen3.5 with transformers, plus its `<tool_call>` parser). `Tool` / `Toolset`. `Context`: tagged lines per window (`<detection>`, `<perception>`, with start, end and mode), compacted into a running summary by the LLM when it grows. `LLMNode`: keeps the context and, at the end, runs the tool loop |
 | `transport/` | `TransportNode`: one graph in two processes, over a WebSocket |
@@ -130,14 +130,13 @@ One process, without a server:
 from visiongraph import Graph, Response
 from visiongraph.detection import DetectionNode, LayaDetector, Query
 from visiongraph.llm import LLMNode, LocalQwen, Tool, Toolset
-from visiongraph.video import DecodeNode, StreamSource
+from visiongraph.video import StreamSource
 from visiongraph.vision import HostedVisionModel, VisionNode
 
 qwen = LocalQwen("Qwen/Qwen3.5-2B")
 alert = Tool("send_alert", "Notify the owner.", {"type": "object", "properties": {"message": {"type": "string"}}},
              lambda args: print("ALERT", args["message"]) or {"ok": True})
 graph = Graph([
-    DecodeNode(),
     DetectionNode(LayaDetector(), Query(criteria={"person": "a human being", "nothing": "an empty scene"},
                                         targets=["person"], threshold=0.8)),
     LLMNode(qwen, "You watch a camera. Call send_alert if someone is there.", toolset=Toolset([alert])),

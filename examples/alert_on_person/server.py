@@ -18,7 +18,6 @@ from visiongraph.detection import DetectionNode, LayaDetector, Query
 from visiongraph.llm import LLMNode, LocalQwen, Tool, Toolset
 from visiongraph.notify import CallbackChannel, Notifier
 from visiongraph.transport import TransportNode
-from visiongraph.video import DecodeNode
 from visiongraph.vision import HostedVisionModel, VisionNode
 
 
@@ -46,7 +45,6 @@ def main():
                          send=[ContextUpdate, ToolResponse, Response])
     graph = Graph([
         link,
-        DecodeNode(),
         DetectionNode(LayaDetector(), Query(criteria={"person": "a person", "nothing": "no person, an empty scene"},
                                             targets=["person"], threshold=0.6)),
         # The LLM node comes before the vision node: it records each detection right away,

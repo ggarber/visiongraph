@@ -15,7 +15,6 @@ from visiongraph import ContextUpdate, Detection, Graph, Node
 from visiongraph.detection import DetectionNode, Detector, Query
 from visiongraph.llm import Context
 from visiongraph.transport import TransportNode
-from visiongraph.video import DecodeNode
 
 
 class BrightnessDetector(Detector):
@@ -50,8 +49,8 @@ def main():
     link = TransportNode("ws://%s:%d" % (args.host, args.port), server=True, send=[ContextUpdate])
     graph = Graph([
         link,                       # the client's chunks come in here, as InputVideoSegments
-        DecodeNode(fps=1.0),
-        DetectionNode(BrightnessDetector(), Query(criteria={}, targets=["bright"], threshold=0.5)),
+        DetectionNode(BrightnessDetector(), Query(criteria={}, targets=["bright"], threshold=0.5),
+                      fps=1.0),     # decodes each chunk (segment.decode()), then detects
         Timeline(),
     ], name="server")
     graph.subscribe(ContextUpdate, lambda u: print(u.line, flush=True))

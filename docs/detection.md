@@ -12,11 +12,11 @@ The detection step decides, for every segment, which of a set of labels appear i
 
 ## DetectionNode
 
-`DetectionNode(detector, query)` runs the detector on every `VideoClip` (from a `DecodeNode`) and publishes a `Detection` (and `detect_s` in the segment's timings).
+`DetectionNode(detector, query, fps=2.0, max_count=32, max_px=512)` handles every `InputVideoSegment`: it decodes it (`await segment.decode(fps, max_count, max_px)`, shared with any node asking for the same options) and publishes the `VideoClip`, then runs the detector and publishes the `Detection`, with `.clip` set so a `VisionNode` can describe the same frames. Timings: `queued_s`, `decode_s`, `detect_s`. A segment that can't be decoded becomes an `Error`.
 
 ## ObjectDetectionNode
 
-`ObjectDetectionNode(objects, detector=None, threshold=0.5, fps=1.0, max_px=640)` answers one question per segment: is any of `objects` in it? It publishes a `Detection` for every `InputVideoSegment`.
+`ObjectDetectionNode(objects, detector=None, threshold=0.5, fps=1.0, max_px=640, max_count=32)` answers one question per segment: is any of `objects` in it? It publishes a `Detection` for every `InputVideoSegment`.
 
 ```python
 ObjectDetectionNode(["person", "dog"])                      # YOLO
@@ -24,11 +24,11 @@ ObjectDetectionNode("person", LayaDetector())                # any Detector
 ObjectDetectionNode(["movement"], MotionDetector(), threshold=0.3)
 ```
 
-- **It decodes a few frames itself** (`fps`, `max_px`) and leaves the segment's file in place. So it works right after a `CameraSource` or a `RingBuffer` on a camera, and right after a `TransportNode` on a server. Put it **before a `DecodeNode`**, which deletes the file once decoded.
+- **It decodes a few frames** (`await segment.decode(fps, max_count, max_px)`), so it works right after a `CameraSource` or a `RingBuffer` on a camera, and right after a `TransportNode` on a server.
 - **The same node runs on either side.** On the client it decides what to send; on the server it detects in what arrives.
 - **`detector`** is `YoloDetector()` by default, or any `Detector`. A segment is `detected` when P(any object) ≥ `threshold`.
 
-`DetectionNode` is the other way in: it works on `VideoClip`s from a `DecodeNode` that other nodes share.
+`DetectionNode` is the other way in: it also publishes the `VideoClip`, and runs any `Detector` on the agent's own `Query`.
 
 ## YoloDetector
 

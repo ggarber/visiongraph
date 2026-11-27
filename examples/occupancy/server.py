@@ -74,7 +74,7 @@ def main():
     link = TransportNode("ws://%s:%d" % (args.host, args.port), server=True, send=[ContextUpdate, Response])
     occupancy = Occupancy(notifier, args.max_people)
     # The client's Detections are pushed into this graph; its video segments arrive too (they could
-    # go to a DecodeNode and a VisionNode), but this server only needs the counts.
+    # go to a DetectionNode and a VisionNode), but this server only needs the counts.
     graph = Graph([link, occupancy], name="server")
     graph.subscribe(ContextUpdate, lambda u: print(u.line, flush=True))
     graph.subscribe(Response, lambda r: print("Answer:", r.text, flush=True))

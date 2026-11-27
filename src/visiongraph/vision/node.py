@@ -33,7 +33,7 @@ class VisionNode(Node):
     def setup(self):
         self.subscribe(Detection, self.on_detection)
 
-    def on_detection(self, detection):
+    async def on_detection(self, detection):
         if self.only_detected and not detection.detected:
             return
         clip, seg = detection.clip, detection.segment
@@ -59,4 +59,4 @@ class VisionNode(Node):
             seg.timings["vision_s"] = round(time.monotonic() - started, 2)
             seg.timings["vision_tokens"] = stats
         log.info("Description (%.2fs, %d frames): %s", time.monotonic() - started, len(frames), text[:200])
-        self.publish(VisionResult(text, seg, detection))
+        await self.publish(VisionResult(text, seg, detection))

@@ -82,7 +82,7 @@ Any graph that starts with a `TransportNode(..., server=True)` and handles `Inpu
 
 ```python
 link = TransportNode("ws://0.0.0.0:8765", server=True, send=[ContextUpdate, ToolResponse, Response])
-graph = Graph([link, DecodeNode(), DetectionNode(...), LLMNode(...), VisionNode(...)], name="server")
+graph = Graph([link, DetectionNode(...), LLMNode(...), VisionNode(...)], name="server")
 link.ended.wait()     # the client stopped
 graph.close()         # the LLMNode answers; its Response goes back to the client
 link.close()

@@ -3,9 +3,10 @@
 **Agents that watch video.** visiongraph detects what's in a video, describes what happens, keeps a running context, and acts with tools. It does all of this as a graph of small nodes that pass data to each other over pub/sub.
 
 ```
-fMP4 stream ──► StreamSource ──► DecodeNode ──► DetectionNode ──► LLMNode ◄── VisionNode
-                (segments)       (frames)       (labels)          (context,    (descriptions,
-                                                                   tool loop)   only when detected)
+fMP4 stream ──► StreamSource ──► DetectionNode ──► LLMNode ◄── VisionNode
+                (segments)       (frames: await     (context,    (descriptions,
+                                  segment.decode(),  tool loop)   only when detected)
+                                  then labels)
 ```
 
 - **Live or recorded.** Feed it a fragmented MP4 while it arrives and segments are analysed before the stream ends. A regular mp4 is cut by time once it's complete.
@@ -34,7 +35,7 @@ Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`.
 |---|---|
 | [Concepts](concepts.md) | the graph, nodes, pub/sub, ordering, errors and threading |
 | [Data](data.md) | the data types nodes pass around |
-| [Video input](video.md) | `CameraSource`, `StreamSource`, `RingBuffer`, `DecodeNode` |
+| [Video input](video.md) | `CameraSource`, `StreamSource`, `RingBuffer`, `InputVideoSegment.decode()` |
 | [Detection](detection.md) | `ObjectDetectionNode`, `YoloDetector`, `LayaDetector`, writing your own |
 | [Vision](vision.md) | `VisionModel`, `VisionNode` and its prompts |
 | [LLM and context](llm.md) | `LLM`, `LocalQwen`, `Context` compaction, `LLMNode` |

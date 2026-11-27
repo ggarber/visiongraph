@@ -12,7 +12,7 @@ Both push `InputVideoSegment`s. A `RingBuffer` can hold them until something is 
 
 ```python
 camera = CameraSource(chunk_s=4.0)
-graph = Graph([camera, DecodeNode(), ...])
+graph = Graph([camera, DetectionNode(...), ...])
 camera.start()        # once the graph is built
 ...
 camera.stop()         # the last, shorter chunk is pushed too
@@ -67,8 +67,17 @@ graph.close()
 source.cleanup()      # removes the temporary segment files
 ```
 
-## DecodeNode
+## Decoding: `segment.decode()`
 
-`DecodeNode(fps=2.0, max_count=32, max_px=512)` decodes each segment **once** with ffmpeg into evenly spaced frames (a `VideoClip`) that every later model shares. Long segments get fewer frames per second so a clip never exceeds `max_count`. It records `decode_s` and `queued_s` in the segment's `timings`.
+`clip = await segment.decode(fps=2.0, max_count=32, max_px=512)` turns an `InputVideoSegment` into evenly spaced frames (a `VideoClip`). It's a coroutine: call it from an `async def` handler (or `asyncio.run(...)` outside a graph).
+
+- **ffmpeg runs in a worker thread** (`asyncio.to_thread`). The graph still waits for it before the next subscriber or item: decoding never overlaps other work in the graph.
+- **Decoded once per set of options.** The clip is kept on the segment: every node that asks for the same `fps`, `max_count` and `max_px` gets the same `VideoClip`, and callers awaiting it at the same time share one decode. A failure (`DecodeError`, a `ValueError`) is kept too and raised to every caller; in a graph it becomes an `Error`.
+- **Long segments get fewer frames per second**, so a clip never exceeds `max_count`. The longest edge is at most `max_px`.
+- **Timings:** each decode records `queued_s` (from when the segment was complete to the start of the decode) and `decode_s` in the segment's `timings`, and fills in `end_s` if it wasn't known.
+- **Files are left in place.** Whoever created a segment removes its file: `StreamSource.cleanup()`, `CameraSource.cleanup()`, or a `TransportNode`'s `close()` for segments received from a peer. (A `RingBuffer` deletes the segments that drop out of its buffer.)
+- **Memory:** the clip lives as long as the segment does.
+
+The `DetectionNode` decodes each segment this way and publishes the `VideoClip` before its `Detection`, so nodes that want frames can subscribe to `VideoClip` or read `detection.clip`.
 
 Helpers in `visiongraph.video`: `extract(path, ...)` to decode a file, `pick(clip, n)` for `n` evenly spaced frames, `duration(path)`.

@@ -21,7 +21,7 @@ TRACE=1 python examples/distributed/server.py
   - `push` lines are items handed to the graph from outside its thread: a `CameraSource`, a `StreamSource`, a `TransportNode`, or your code.
   - `publish … (by queue)` is when the graph takes a pushed item off its queue.
   - `publish … (by <node>)` is a node publishing while it handles something.
-- **Order:** handlers run depth first, so a node's `handled` line comes after everything it published.
+- **Order:** handlers run depth first, so a node's `handled` line comes after everything it published (also what it published without awaiting, which is dispatched when it returns). For an `async def` handler the time is until it finished, awaits included.
 - **Graph name:** the first part, `[server]`, is the graph's `name`, so two graphs in one process can be told apart.
 - **Where it goes:** the logger is `visiongraph.trace` at level INFO. If the app hasn't configured logging, tracing writes to stderr on its own.
 - **In code:** `Graph(nodes, trace=True)` turns it on for one graph regardless of the variable.

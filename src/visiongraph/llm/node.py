@@ -31,8 +31,9 @@ class LLMNode(Node):
     the vision result, or what went wrong (`error_text`). Publishes ContextUpdate for each.
 
     On EndOfStream it runs the tool loop once: the system prompt, then `prompt_template` with
-    {context}; each tool call is published as ToolRequest and ToolResponse, and the final answer
-    as Response. With `require_detection` (the default) it only answers when some segment had a
+    {context}; each tool call is published as ToolRequest and ToolResponse (awaited, so
+    subscribers see each one as it happens), and the final answer as Response. The handlers and
+    `respond()` are coroutines; the model and the tools are called synchronously. With `require_detection` (the default) it only answers when some segment had a
     detection.
 
     Tools: `toolset` is a Toolset or an iterable of Tools (or None). The set is `node.tools` and can
@@ -72,31 +73,33 @@ class LLMNode(Node):
         self.subscribe(Error, self.on_error)
         self.subscribe(EndOfStream, self.on_end)
 
-    def _line(self, segment, text, kind):
+    async def _line(self, segment, text, kind):
         if segment is not None:
-            self.publish(ContextUpdate(self.context.add(segment, text, kind), segment))
+            await self.publish(ContextUpdate(self.context.add(segment, text, kind), segment))
 
-    def on_detection(self, d):
+    async def on_detection(self, d):
         self.detected = self.detected or d.detected
-        self._line(d.segment, d.short(), "detection")
+        await self._line(d.segment, d.short(), "detection")
 
-    def on_vision(self, v):
-        self._line(v.segment, v.text, "perception")
+    async def on_vision(self, v):
+        await self._line(v.segment, v.text, "perception")
 
-    def on_error(self, e):
-        self._line(e.segment, self.error_text(e), "error")
+    async def on_error(self, e):
+        await self._line(e.segment, self.error_text(e), "error")
 
-    def on_end(self, _):
+    async def on_end(self, _):
         if self.require_detection and not self.detected:
             return
-        self.publish(self.respond())
+        await self.publish(await self.respond())
 
     @property
     def toolset(self):
         """The same Toolset as `tools` (the name used before tools could change at runtime)."""
         return self.tools
 
-    def respond(self):
+    async def respond(self):
+        """The tool loop (a coroutine, run on the graph's loop): each ToolRequest and ToolResponse
+        is dispatched as it happens; returns the Response."""
         started = time.monotonic()
         messages = [{"role": "system", "content": self.system_prompt},
                     {"role": "user", "content": self.prompt_template.format(context=self.context.text())}]
@@ -132,12 +135,12 @@ class LLMNode(Node):
                     result = {"skipped": "already called with these arguments"}
                 else:
                     done.add(key)
-                    self.publish(ToolRequest(tc["id"], tc["name"], tc["arguments"]))
+                    await self.publish(ToolRequest(tc["id"], tc["name"], tc["arguments"]))
                     t0 = time.monotonic()
                     result = self.tools.call(tc["name"], tc["arguments"])
                     tool_s += time.monotonic() - t0
                     calls.append({"name": tc["name"], "arguments": tc["arguments"], "result": result})
-                    self.publish(ToolResponse(tc["id"], tc["name"], tc["arguments"], result))
+                    await self.publish(ToolResponse(tc["id"], tc["name"], tc["arguments"], result))
                 message = {"role": "tool", "content": json.dumps(result)}
                 messages.append(message)
                 transcript.append(dict(message, turn=turn, tool_call_id=tc.get("id"), name=tc["name"]))

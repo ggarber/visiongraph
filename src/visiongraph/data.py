@@ -1,7 +1,9 @@
 """The data objects nodes pass to each other. Plain dataclasses: apps can define their own types
 and publish them the same way."""
 
+import asyncio
 import math
+import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -30,10 +32,56 @@ class InputVideoSegment:
     fragments: int = 0
     closed_at: float = 0.0              # time.monotonic() when the segment was complete
     timings: dict = field(default_factory=dict)
+    # decode() results by options: a VideoClip once decoded, the asyncio.Task while it decodes
+    _decoded: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @property
     def length_s(self):
         return None if self.end_s is None else self.end_s - self.start_s
+
+    async def decode(self, fps=2.0, max_count=32, max_px=512):
+        """The segment as a VideoClip: evenly spaced frames sampled at `fps` (fewer for long
+        segments, at most `max_count`), longest edge at most `max_px`.
+
+        ffmpeg runs in a worker thread (asyncio.to_thread), and the result is kept on the segment
+        per set of options: every node that asks for the same options gets the same clip, decoded
+        once, and callers awaiting it at the same time share one decode. A failure (DecodeError, a
+        ValueError) is kept too and raised to every caller.
+
+        Each decode (once per set of options) records `queued_s` (from `closed_at` to its start)
+        and `decode_s` in `timings`, and sets `end_s` if it wasn't known. The clip lives as long
+        as the segment does. The segment's file is left in place: whoever created it removes it
+        (StreamSource.cleanup(), CameraSource.cleanup(), a TransportNode's close())."""
+        key = (fps, max_count, max_px)
+        cached = self._decoded.get(key)
+        if isinstance(cached, VideoClip):
+            return cached
+        if cached is None:
+            cached = self._decoded[key] = asyncio.ensure_future(self._decode(key))
+        if cached.done():
+            clip = cached.result()  # raises a failed decode's error again
+        else:
+            clip = await asyncio.shield(cached)  # one caller being cancelled doesn't cancel the others' decode
+        self._decoded[key] = clip
+        return clip
+
+    async def _decode(self, key):
+        from .video import frames  # video imports this module
+
+        fps, max_count, max_px = key
+        opts = {"fps": fps, "max_count": max_count, "max_px": max_px}
+        self.timings["queued_s"] = round(time.monotonic() - self.closed_at, 2)
+        started = time.monotonic()
+        if self.cut:
+            clip = await asyncio.to_thread(frames.extract, self.path, start=self.start_s, length=self.length_s,
+                                           **opts)
+        else:
+            clip = await asyncio.to_thread(frames.extract, self.path, known_duration=self.length_s, **opts)
+        self.timings["decode_s"] = round(time.monotonic() - started, 2)
+        if self.end_s is None:
+            self.end_s = round(self.start_s + clip.duration_s, 3)
+        clip.segment = self
+        return clip
 
 
 @dataclass(eq=False)

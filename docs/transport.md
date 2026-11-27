@@ -4,7 +4,7 @@ A `TransportNode` connects a graph to a graph in **another process**, so the ste
 
 ```
 client (camera)                                        server
-StreamSource ► DecodeNode ► DetectionNode ► Transport ═══ Transport ► LLMNode (context, tool loop)
+StreamSource ► DetectionNode ► Transport ═══ Transport ► LLMNode (context, tool loop)
                                               ▲                │
                                               └── ContextUpdate, ToolResponse, Response ◄┘
 ```
