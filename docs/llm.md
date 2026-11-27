@@ -9,6 +9,8 @@
 
 `LocalQwen(model_id="Qwen/Qwen3.5-2B", device="", thinking=False)` runs Qwen3.5 with transformers on cuda, mps or cpu (`pip install "visiongraph[qwen]"`). It parses Qwen's XML `<tool_call>` format (`parse_tool_calls`). One instance can serve both the vision node and the LLM node: a lock keeps one generation at a time on the shared GPU.
 
+Generation stops at the end of the model's turn (`<|im_end|>`). The Qwen3.5 checkpoints only name `<|endoftext|>` as their end token, so without this the model ran on and wrote the next turns itself: made-up tool results and more tool calls, which were then executed. `parse_tool_calls` also keeps only the model's own turn (`own_turn`): anything after an invented `<tool_response>` or another speaker's turn is dropped.
+
 ## Context
 
 `Context(summarize=None, compact_at=30, keep_recent=10)` is what the segments of a video produced, as lines of text, one per segment, in media-time order:

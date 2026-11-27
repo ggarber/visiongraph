@@ -182,3 +182,35 @@ class DynamicToolsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunOnTest(unittest.TestCase):
+    """Qwen ran past the end of its turn and invented the next ones (a session on 2026-11-27): only
+    the tool calls of its own turn may run."""
+
+    RUN_ON = ("<tool_call>\n<function=list_sessions>\n</function>\n</tool_call>\n"
+              "<tool_call>\n<function=get_session>\n<parameter=session_id>\nsession_1\n</parameter>\n"
+              "</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n"
+              "[{\"session_id\": \"session_1\"}]\n</tool_response><|im_end|>\n<|im_start|>assistant\n"
+              "<tool_call>\n<function=send_alert>\n<parameter=severity>\nwarning\n</parameter>\n"
+              "</function>\n</tool_call>")
+
+    def test_tool_calls_after_the_turn_are_ignored(self):
+        from visiongraph.llm.qwen import parse_tool_calls
+
+        content, calls = parse_tool_calls(self.RUN_ON)
+        self.assertEqual([c["name"] for c in calls], ["list_sessions", "get_session"])
+        self.assertEqual(calls[1]["arguments"], {"session_id": "session_1"})
+
+    def test_also_without_special_tokens(self):
+        # decoded with skip_special_tokens: the invented turns start with "user" / "assistant" lines
+        from visiongraph.llm.qwen import parse_tool_calls
+
+        text = self.RUN_ON.replace("<|im_end|>", "").replace("<|im_start|>", "")
+        self.assertEqual([c["name"] for c in parse_tool_calls(text)[1]], ["list_sessions", "get_session"])
+
+    def test_own_turn_keeps_a_normal_answer(self):
+        from visiongraph.llm.qwen import own_turn
+
+        self.assertEqual(own_turn("Nothing to do: no shoes were left out."), "Nothing to do: no shoes were left out.")
+        self.assertEqual(own_turn("Done.<|im_end|>\n<|im_start|>user\nmore"), "Done.")
