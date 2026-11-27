@@ -38,7 +38,7 @@ class Timeline(Node):
         self.subscribe(Detection, self.on_detection)
 
     def on_detection(self, d):
-        self.publish(ContextUpdate(self.context.add(d.segment, d.short()), d.segment))
+        self.publish(ContextUpdate(self.context.add(d.segment, d.short(), "detection"), d.segment))
 
 
 def main():

@@ -36,7 +36,7 @@ client   send     #0 batch 00:00-00:04
 client   send     #1 batch 00:04-00:08
 client   send     #2 realtime 00:08-00:12
 client   detect   #2 person (p=0.99)
-server   context  [00:00-00:04 batch] ...
+server   context  <detection start="00:00" end="00:04" mode="batch">person (p=0.99)</detection>
 ```
 
 | option | default | |

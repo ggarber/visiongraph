@@ -106,7 +106,8 @@ class TransportTest(unittest.TestCase):
         a, b = memory_pair()
         llm, response, lines = run_distributed(a, b)
         self.assertEqual(response.text, "Planned.")
-        self.assertIn("[00:04-00:08 batch] person (p=0.90)", llm.prompts[0])   # the client's detections, in context
+        self.assertIn('<detection start="00:04" end="00:08" mode="batch">person (p=0.90)</detection>',
+                      llm.prompts[0])                                             # the client's detections, in context
         self.assertEqual(len(lines), 3)                                         # and the server's lines came back
 
     def test_received_items_are_not_echoed(self):

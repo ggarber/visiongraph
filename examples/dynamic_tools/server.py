@@ -54,7 +54,7 @@ class RulesLLM:
     def chat(self, messages, tools=None, **kw):
         offered = {t["function"]["name"] for t in tools or []}
         called = self.called
-        seen = any(l.startswith("[") and "nothing detected" not in l
+        seen = any(l.startswith("<detection") and "nothing detected" not in l
                    for m in messages if m["role"] == "user" for l in m["content"].splitlines())
         if not seen:
             return "Nothing moved.", [], {"s": 0.0}

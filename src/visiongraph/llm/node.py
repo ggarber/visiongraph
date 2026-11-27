@@ -72,19 +72,19 @@ class LLMNode(Node):
         self.subscribe(Error, self.on_error)
         self.subscribe(EndOfStream, self.on_end)
 
-    def _line(self, segment, text):
+    def _line(self, segment, text, kind):
         if segment is not None:
-            self.publish(ContextUpdate(self.context.add(segment, text), segment))
+            self.publish(ContextUpdate(self.context.add(segment, text, kind), segment))
 
     def on_detection(self, d):
         self.detected = self.detected or d.detected
-        self._line(d.segment, d.short())
+        self._line(d.segment, d.short(), "detection")
 
     def on_vision(self, v):
-        self._line(v.segment, (v.detection.short() + ": " if v.detection else "") + v.text)
+        self._line(v.segment, v.text, "perception")
 
     def on_error(self, e):
-        self._line(e.segment, self.error_text(e))
+        self._line(e.segment, self.error_text(e), "error")
 
     def on_end(self, _):
         if self.require_detection and not self.detected:

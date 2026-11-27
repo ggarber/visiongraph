@@ -44,9 +44,12 @@ class LLMNodeTest(unittest.TestCase):
         s0, s1 = InputVideoSegment(0, "batch", 0.0, 10.0), InputVideoSegment(1, "realtime", 10.0, 14.0)
         d1 = detection(s1)
         node, out = self.run_graph(llm, [detection(s0, False), d1, VisionResult("A man waves.", s1, d1)], [alert])
-        self.assertEqual(node.context.lines(), ["[00:00-00:10 batch] nothing detected (p=0.10)",
-                                                "[00:10-00:14 realtime] person (p=0.90): A man waves."])
-        self.assertIn("person (p=0.90): A man waves.", llm.prompts[0][1]["content"])
+        self.assertEqual(node.context.lines(), [
+            '<detection start="00:00" end="00:10" mode="batch">nothing detected (p=0.10)</detection>',
+            '<detection start="00:10" end="00:14" mode="realtime">person (p=0.90)</detection>',
+            '<perception start="00:10" end="00:14" mode="realtime">A man waves.</perception>'])
+        self.assertIn('<perception start="00:10" end="00:14" mode="realtime">A man waves.</perception>',
+                      llm.prompts[0][1]["content"])
         self.assertEqual(seen, [{"message": "hi"}])  # the repeated call isn't run again
         response = out[-1]
         self.assertEqual((response.text, [c["name"] for c in response.tool_calls]), ("Done: the last turn only "

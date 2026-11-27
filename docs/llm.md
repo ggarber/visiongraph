@@ -13,18 +13,24 @@ Generation stops at the end of the model's turn (`<|im_end|>`). The Qwen3.5 chec
 
 ## Context
 
-`Context(summarize=None, compact_at=30, keep_recent=10)` is what the segments of a video produced, as lines of text, one per segment, in media-time order:
+`Context(summarize=None, compact_at=30, keep_recent=10)` is what the segments of a video produced, as lines of text in media-time order. Each window gets one line per kind of observation, marked with an XML tag that carries its time range (mm:ss into the video) and mode. The tags let the model tell what the object detector found from what the vision model described:
 
 ```
-[00:00-00:10 batch] person (p=0.93): One person in a dark jacket walks to the door ...
-[00:10-00:20 batch] nothing detected (p=0.08)
-[00:24-00:28 realtime] could not decode this segment
+<detection start="00:00" end="00:10" mode="batch">person (p=0.93)</detection>
+<perception start="00:00" end="00:10" mode="batch">One person in a dark jacket walks to the door ...</perception>
+<detection start="00:10" end="00:20" mode="batch">nothing detected (p=0.08)</detection>
+<error start="00:24" end="00:28" mode="realtime">could not decode this segment</error>
 ```
 
-**Compaction** keeps a long stream's context small. When `compact_at` lines have piled up, the newest `keep_recent` stay as they are and the older ones are folded, with the previous summary, into one summary line by `summarize(previous, lines)`:
+- **Kinds:** `add(segment, text, kind)` sets one kind of a window: `detection`, `perception`, `error`, or the default `observation`. It replaces that kind's earlier text and keeps the window's other kinds. The `LLMNode` writes `<detection>` for each `Detection` and adds `<perception>` beside it when the `VisionResult` arrives.
+- **Order:** a window's lines always come in the same order: detection, perception, error, observation.
+- **Escaping:** text is put on one line and `<`, `>` and `&` are escaped, so whatever a model wrote can't open or close a tag.
+- **Wrapping:** the cerebrium planner wraps the whole timeline in `<timeline>…</timeline>`.
+
+**Compaction** keeps a long stream's context small. When `compact_at` windows have piled up, the newest `keep_recent` stay as they are and the older ones are folded, with the previous summary, into one summary line by `summarize(previous, lines)`:
 
 ```
-[00:00-01:20 summary] One adult in a purple hoodie sat at the table the whole time ...
+<summary start="00:00" end="01:20">One adult in a purple hoodie sat at the table the whole time ...</summary>
 ```
 
 `llm_summarizer(llm, system_prompt, max_new_tokens=200)` builds that function from an `LLM`. If a summary fails, the lines are kept and the next segment retries; nothing is lost.

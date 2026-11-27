@@ -28,8 +28,8 @@ python examples/print_detections/client.py --source video.mp4
 ```
 
 ```
-server   context  [00:00-00:04 realtime] bright (p=0.56)
-server   context  [00:04-00:08 realtime] nothing detected (p=0.42)
+server   context  <detection start="00:00" end="00:04" mode="realtime">bright (p=0.56)</detection>
+server   context  <detection start="00:04" end="00:08" mode="realtime">nothing detected (p=0.42)</detection>
 ```
 
 ## alert_on_person
@@ -63,8 +63,8 @@ python examples/distributed/client.py --source video.mp4
 
 ```
 client  detected   2 movement (p=1.00)
-server  context    [00:08-00:12 realtime] movement (p=1.00)
-server  tool       send_alert {'message': 'Seen: [00:08-00:12 realtime] movement (p=1.00)'}
+server  context    <detection start="00:08" end="00:12" mode="realtime">movement (p=1.00)</detection>
+server  tool       send_alert {'message': 'Seen: <detection start="00:08" end="00:12" mode="realtime">movement (p=1.00)</detection>'}
 server  response   Alerted the owner.
 ```
 
@@ -88,11 +88,11 @@ python examples/occupancy/client.py --source video.mp4
 With `--max-people 0`, on a hallway clip with one person passing three times:
 
 ```
-[00:04-00:08 realtime] nobody
-[00:08-00:12 realtime] 1 person
+<observation start="00:04" end="00:08" mode="realtime">nobody</observation>
+<observation start="00:08" end="00:12" mode="realtime">1 person</observation>
 *** ALERT [warning] 1 person at 00:08 (more than 0)
 ...
-[00:48-00:52 realtime] 1 person          (the same alert again: dropped as a near-duplicate)
+<observation start="00:48" end="00:52" mode="realtime">1 person</observation>   (the same alert again: dropped as a near-duplicate)
 Answer: Occupied 00:12 of 01:11; at most 1 person at once.
 ```
 

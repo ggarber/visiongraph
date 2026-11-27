@@ -21,7 +21,7 @@ class RulesLLM:
     def chat(self, messages, tools=None, **kw):
         if messages[-1]["role"] == "tool":
             return "Alerted the owner.", [], {"s": 0.0}
-        lines = [l for l in messages[-1]["content"].splitlines() if l.startswith("[") and "nothing detected" not in l]
+        lines = [l for l in messages[-1]["content"].splitlines() if l.startswith("<detection") and "nothing detected" not in l]
         if lines:
             return "", [{"id": "c1", "name": "send_alert", "arguments": {"message": "Seen: " + lines[0]}}], {"s": 0.0}
         return "Nothing happened.", [], {"s": 0.0}

@@ -12,7 +12,7 @@ TRACE=1 python examples/distributed/server.py
 ```
 [server] push Detection #0 movement (p=1.00) (from TransportNode(server))
 [server] publish Detection #0 movement (p=1.00) (by queue)
-[server] publish ContextUpdate #0 line='[00:00-00:04 realtime] movement (p=1.00)' (by LLMNode)
+[server] publish ContextUpdate #0 line='<detection start="00:00" end="00:04" mode="realtime">movement (p=1.00)</detection>' (by LLMNode)
 [server]   TransportNode(server) handled ContextUpdate (0.0 ms)
 [server]   LLMNode handled Detection (0.2 ms)
 ```
