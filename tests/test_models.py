@@ -1,0 +1,216 @@
+"""OpenAIModel and OpenAIDetector against a fake OpenAI server; VisionNode with a fake Model.
+No keys, no network, no GPU. Needs httpx (the "http" extra)."""
+
+import json
+import os
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+from PIL import Image
+
+from visiongraph import DetectionResult, Graph, MediaSegment, VideoClip, VisionResult
+from visiongraph.detection import OpenAIDetector, Query
+from visiongraph.models import Model, OpenAIModel
+from visiongraph.vision import VisionNode
+
+try:
+    import httpx  # noqa: F401
+    HAVE_HTTPX = True
+except ImportError:
+    HAVE_HTTPX = False
+
+
+class FakeOpenAI:
+    """A local /v1/chat/completions that records requests and answers with the next reply."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.requests = []
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.requests.append({"path": self.path, "auth": self.headers.get("Authorization"), "body": body})
+                status, reply = fake.replies.pop(0)
+                data = json.dumps(reply).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = "http://127.0.0.1:%d/v1" % self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def completion(content=None, tool_calls=None):
+    message = {"role": "assistant", "content": content}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    return {"choices": [{"message": message}], "usage": {"prompt_tokens": 120, "completion_tokens": 9}}
+
+
+def frames(n=4, size=(64, 48)):
+    return [Image.new("RGB", size, (20 * i, 80, 160)) for i in range(n)]
+
+
+class CredentialsTest(unittest.TestCase):
+    def test_missing_key_raises(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "OPENAI_API_KEY"):
+                OpenAIModel()
+            with self.assertRaisesRegex(ValueError, "OpenAIDetector needs an API key|OpenAIModel needs"):
+                OpenAIDetector()
+
+    def test_constructor_wins_over_environment(self):
+        env = {"OPENAI_API_KEY": "env-key", "OPENAI_BASE_URL": "http://env.example/v1/"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            m = OpenAIModel()
+            self.assertEqual((m._key, m.base_url), ("env-key", "http://env.example/v1"))
+            m = OpenAIModel(api_key="arg-key", base_url="http://arg.example/v1")
+            self.assertEqual((m._key, m.base_url), ("arg-key", "http://arg.example/v1"))
+            self.assertNotIn("key", repr(m).replace("api_key", ""))  # repr never shows the key
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "k"}, clear=True):
+            self.assertEqual(OpenAIModel().base_url, "https://api.openai.com/v1")
+
+
+@unittest.skipUnless(HAVE_HTTPX, "needs httpx (the http extra)")
+class OpenAIModelTest(unittest.TestCase):
+    def setUp(self):
+        self.server = None
+
+    def tearDown(self):
+        if self.server:
+            self.server.close()
+
+    def test_chat_sends_tools_and_parses_tool_calls(self):
+        self.server = FakeOpenAI([(200, completion("Alerting.", [
+            {"id": "call_1", "type": "function", "function": {"name": "send_alert",
+                                                              "arguments": "{\"message\": \"person at door\"}"}}]))])
+        model = OpenAIModel("gpt-test", api_key="test-key", base_url=self.server.url)
+        tools = [{"type": "function", "function": {"name": "send_alert", "description": "Alert",
+                                                   "parameters": {"type": "object"}}}]
+        messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "timeline"},
+                    # an earlier turn, as the AgentNode writes it: no ids, arguments as a dict
+                    {"role": "assistant", "content": "", "tool_calls": [
+                        {"type": "function", "function": {"name": "no_action", "arguments": {"reason": "x"}}}]},
+                    {"role": "tool", "content": "{\"ok\": true}"}]
+        content, calls, stats = model.chat(messages, tools=tools, max_new_tokens=50)
+        self.assertEqual(content, "Alerting.")
+        self.assertEqual(calls, [{"id": "call_1", "name": "send_alert", "arguments": {"message": "person at door"}}])
+        self.assertEqual((stats["prompt"], stats["new"]), (120, 9))
+        req = self.server.requests[0]
+        self.assertEqual(req["path"], "/v1/chat/completions")
+        self.assertEqual(req["auth"], "Bearer test-key")
+        body = req["body"]
+        self.assertEqual((body["model"], body["max_completion_tokens"], body["tools"]), ("gpt-test", 50, tools))
+        sent = body["messages"]
+        tc = sent[2]["tool_calls"][0]
+        self.assertEqual((tc["function"]["name"], json.loads(tc["function"]["arguments"])), ("no_action", {"reason": "x"}))
+        self.assertEqual(sent[3]["tool_call_id"], tc["id"])  # the tool result answers that call
+
+    def test_describe_sends_frames_as_images(self):
+        self.server = FakeOpenAI([(200, completion("A person waves."))])
+        model = OpenAIModel(api_key="k", base_url=self.server.url)
+        text, _ = model.describe(frames(3), 1.5, "system prompt", "What happens?", max_new_tokens=40)
+        self.assertEqual(text, "A person waves.")
+        user = self.server.requests[0]["body"]["messages"][1]["content"]
+        self.assertEqual([p["type"] for p in user], ["text", "image_url", "image_url", "image_url", "text"])
+        self.assertTrue(user[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(user[-1]["text"], "What happens?")
+
+    def test_http_error_is_clear_and_hides_the_key(self):
+        self.server = FakeOpenAI([(401, {"error": {"message": "Incorrect API key provided"}})])
+        model = OpenAIModel(api_key="secret-key-123", base_url=self.server.url)
+        with self.assertRaises(RuntimeError) as cm:
+            model.generate([{"role": "user", "content": "hi"}])
+        self.assertIn("401", str(cm.exception))
+        self.assertIn("Incorrect API key", str(cm.exception))
+        self.assertNotIn("secret-key-123", str(cm.exception))
+
+
+@unittest.skipUnless(HAVE_HTTPX, "needs httpx (the http extra)")
+class OpenAIDetectorTest(unittest.TestCase):
+    QUERY = Query(criteria={"person": "a person", "dog": "a dog", "nothing": "none of these"},
+                  targets=["person", "dog"], threshold=0.6, instructions="Which of these can be seen?")
+
+    def detect(self, answer):
+        server = FakeOpenAI([(200, completion(json.dumps(answer)))])
+        try:
+            detector = OpenAIDetector("gpt-test", api_key="k", base_url=server.url, frames=4, cell_px=32)
+            clip = VideoClip(frames(6), [0, 1, 2, 3, 4, 5], 6.0, 1.0)
+            return detector.detect(clip, self.QUERY), server.requests[0]["body"]
+        finally:
+            server.close()
+
+    def test_probabilities_and_threshold(self):
+        d, body = self.detect({"person": 0.5, "dog": 0.2, "nothing": 0.3})
+        self.assertIsInstance(d, DetectionResult)
+        self.assertEqual(d.label_probabilities, {"person": 0.5, "dog": 0.2, "nothing": 0.3})
+        self.assertEqual((d.detected, d.probability, d.targets), (True, 0.7, ["person", "dog"]))
+        self.assertEqual(d.answers["subject"]["probabilities"], d.label_probabilities)
+        schema = body["response_format"]["json_schema"]["schema"]
+        self.assertEqual(sorted(schema["required"]), ["dog", "nothing", "person"])
+        user = body["messages"][1]["content"]
+        self.assertIn("Which of these can be seen?", user[0]["text"])
+        self.assertIn("- dog: a dog", user[0]["text"])
+        self.assertEqual(user[1]["type"], "image_url")   # one contact sheet
+
+        d, _ = self.detect({"person": 0.1, "dog": 0.1, "nothing": 0.8})
+        self.assertEqual((d.detected, d.probability), (False, 0.2))
+
+    def test_normalizes_and_fills_missing_labels(self):
+        d, _ = self.detect({"person": 2, "nothing": 2})
+        self.assertEqual(d.label_probabilities, {"person": 0.5, "dog": 0.0, "nothing": 0.5})
+
+    def test_shares_an_openai_model(self):
+        server = FakeOpenAI([])
+        try:
+            model = OpenAIModel("gpt-shared", api_key="k", base_url=server.url)
+            self.assertIs(OpenAIDetector(model).model, model)
+        finally:
+            server.close()
+
+
+class FakeDescriber(Model):
+    def __init__(self):
+        self.calls = []
+
+    def generate(self, messages, *, tools=None, video=None, max_new_tokens=512, thinking=None):
+        self.calls.append((messages, video, max_new_tokens))
+        return "%d frames at %.1f fps" % (len(video[0]), video[1]), {"prompt": 1, "new": 1, "s": 0.0}
+
+
+class VisionNodeTest(unittest.TestCase):
+    def test_describes_detected_clips_through_the_model(self):
+        model = FakeDescriber()
+        out = []
+        g = Graph([VisionNode(model, "sys", "Describe.", max_frames=4, max_new_tokens={"batch": 50, "realtime": 20})])
+        g.subscribe(VisionResult, out.append)
+        seg = MediaSegment(0, "batch", 0.0, 8.0)
+        clip = VideoClip(frames(8), list(range(8)), 8.0, 1.0)
+        g.push(DetectionResult(False, 0.1, {"person": 0.1}, ["person"], {}, 8.0, segment=seg, clip=clip))
+        g.push(DetectionResult(True, 0.9, {"person": 0.9}, ["person"], {}, 8.0, segment=seg, clip=clip))
+        g.close(5)
+        self.assertEqual([v.text for v in out], ["4 frames at 0.5 fps"])   # only the detected one
+        messages, _, max_new = model.calls[0]
+        self.assertEqual(messages[0], {"role": "system", "content": "sys"})
+        self.assertEqual(messages[1]["content"][0], {"type": "video"})
+        self.assertIn("Describe.", messages[1]["content"][1]["text"])
+        self.assertEqual(max_new, 50)
+        self.assertIn("vision_s", seg.timings)
+
+
+if __name__ == "__main__":
+    unittest.main()

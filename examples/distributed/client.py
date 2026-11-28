@@ -5,7 +5,7 @@ and sends only the detections: the video never leaves it. The server plans with 
     python examples/distributed/client.py                            # the default camera
     python examples/distributed/client.py --source video.mp4 --url ws://SERVER:8765
 
-Detection: the default "motion" needs no model (it reports "movement" when frames change);
+DetectionResult: the default "motion" needs no model (it reports "movement" when frames change);
 --detector yolo looks for --objects with YOLO (pip install "visiongraph[yolo]").
 Set TRACE=1 to see every item this side publishes and every node that handles it.
 """
@@ -14,10 +14,10 @@ import argparse
 
 from PIL import ImageChops, ImageStat
 
-from visiongraph import ContextUpdate, Detection, EndOfStream, Graph, Response, ToolResponse
+from visiongraph import ContextUpdate, DetectionResult, End, Graph, AgentResult, ToolResponse
 from visiongraph.detection import Detector, ObjectDetectionNode
 from visiongraph.transport import TransportNode
-from visiongraph.video import CameraSource
+from visiongraph.media import MediaSource
 
 
 class MotionDetector(Detector):
@@ -27,9 +27,10 @@ class MotionDetector(Detector):
         diffs = [ImageStat.Stat(ImageChops.difference(a.convert("L"), b.convert("L"))).mean[0] / 255
                  for a, b in zip(clip.frames, clip.frames[1:])]
         p = min(1.0, 10 * max(diffs, default=0.0))
-        return Detection(detected=p >= query.threshold, probability=round(p, 4),
+        return DetectionResult(detected=p >= query.threshold, probability=round(p, 4),
                          label_probabilities={"movement": round(p, 4), "nothing": round(1 - p, 4)},
-                         targets=list(query.targets), answers={}, duration_s=clip.duration_s)
+                         targets=list(query.targets), answers={}, duration_s=clip.duration_s,
+                         segment=clip.segment)
 
 
 def main():
@@ -46,11 +47,12 @@ def main():
         detection = ObjectDetectionNode(args.objects)                     # YoloDetector by default
     else:
         detection = ObjectDetectionNode(["movement"], MotionDetector(), threshold=0.3, fps=2.0)
-    camera = CameraSource(source=args.source, chunk_s=4.0)
-    link = TransportNode(args.url, send=[Detection, EndOfStream])       # detections and the end go to the server
+    camera = MediaSource(source=args.source)                          # 4 s chunks
+    link = TransportNode(args.url, send=[DetectionResult, End])              # detections and the end go to the server
     graph = Graph([camera, detection, link], name="client")
-    graph.subscribe(Detection, lambda d: print("client  detected  ", d.segment.index, d.short(), flush=True))
+    graph.subscribe(DetectionResult, lambda d: print("client  detected  ", d.segment.index, d.short(), flush=True))
     if not link.wait_connected(timeout=30):
+        graph.cancel(wait=True)
         raise SystemExit("could not connect to %s" % args.url)
 
     camera.start()
@@ -59,16 +61,15 @@ def main():
     except KeyboardInterrupt:
         pass
     camera.stop()
-    graph.close()                           # EndOfStream goes to the server
-    camera.cleanup()
+    graph.end()                             # End goes to the server; the link stays open
 
-    response = link.wait(Response, timeout=args.timeout)   # the server's answer comes back
+    response = link.wait(AgentResult, timeout=args.timeout)   # the server's answer comes back
     for update in link.received(ContextUpdate):
         print("server  context   ", update.line)
     for call in link.received(ToolResponse):
         print("server  tool      ", call.name, call.arguments)
     print("server  response  ", response.text if response else "(none)")
-    link.close()
+    graph.close()                           # disconnects and removes the camera's chunks
 
 
 if __name__ == "__main__":

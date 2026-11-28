@@ -1,6 +1,5 @@
-"""Vision: a model describes what happens in a clip."""
+"""Vision: a model (visiongraph.models) describes what happens in a clip."""
 
-from .base import HostedVisionModel, OpenAIVisionModel, VisionModel
 from .node import VisionNode
 
-__all__ = ["HostedVisionModel", "OpenAIVisionModel", "VisionModel", "VisionNode"]
+__all__ = ["VisionNode"]

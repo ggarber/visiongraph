@@ -1,19 +1,19 @@
 import time
 
-from ..data import InputVideoSegment
+from ..data import MediaSegment
 from ..graph import Node
 from .base import Query
 
 
 class ObjectDetectionNode(Node):
-    """InputVideoSegment -> Detection: is any of `objects` (e.g. ["person", "dog"]) in the segment?
+    """MediaSegment -> DetectionResult: is any of `objects` (e.g. ["person", "dog"]) in the segment?
 
     It decodes a few frames (`await segment.decode(fps, max_count, max_px)`, shared with any node
-    that asks for the same options), so it works right after a CameraSource or a RingBuffer on a
+    that asks for the same options), so it works right after a MediaSource or a RingBuffer on a
     camera, and right after a TransportNode on a server. Timings: decode_s, detect_s.
 
     `detector` is any Detector: YoloDetector by default (pip install "visiongraph[yolo]"), or
-    LayaDetector, or your own. A segment is `detected` when P(any object) >= `threshold`.
+    LayaDetector, OpenAIDetector, or your own. A segment is `detected` when P(any object) >= `threshold`.
     Errors (e.g. a file that can't be decoded) become Error items, as with every node."""
 
     def __init__(self, objects, detector=None, threshold=0.5, fps=1.0, max_px=640, max_count=32, name=None):
@@ -33,7 +33,7 @@ class ObjectDetectionNode(Node):
             self.name = name
 
     def setup(self):
-        self.subscribe(InputVideoSegment, self.on_segment)
+        self.subscribe(MediaSegment, self.on_segment)
 
     async def on_segment(self, seg):
         clip = await seg.decode(**self.opts)

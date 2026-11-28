@@ -13,8 +13,14 @@ class Query:
 
 
 class Detector:
-    """Decides which labels appear in a clip."""
+    """Decides which labels appear in a clip. Built in: LayaDetector (local), YoloDetector
+    (local, CPU), OpenAIDetector (OpenAI API). To write your own, subclass it and implement
+    `detect`: give every label of `query.criteria` (or `query.targets`) a probability in
+    `label_probabilities`, and set `detected` to P(any target) >= `query.threshold`. It's called
+    on the graph's event loop thread, one clip at a time."""
 
     def detect(self, clip, query):
-        """VideoClip, Query -> data.Detection (without segment/clip; the node sets them)."""
+        """VideoClip, Query -> data.DetectionResult. Its `segment` may be left out (the built-in
+        detectors pass `clip.segment`): the detection nodes always set `segment` and `clip` to the
+        segment they decoded and its clip before publishing it."""
         raise NotImplementedError

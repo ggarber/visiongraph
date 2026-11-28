@@ -10,7 +10,7 @@ import os
 import threading
 import urllib.request
 
-from ..data import Detection
+from ..data import DetectionResult
 from .base import Detector
 
 log = logging.getLogger(__name__)
@@ -115,6 +115,6 @@ class YoloDetector(Detector):
         p = max(best.values(), default=0.0)
         probs = {k: round(v, 4) for k, v in best.items()}
         probs["nothing"] = round(1 - p, 4)
-        return Detection(detected=p >= query.threshold, probability=round(p, 4), label_probabilities=probs,
+        return DetectionResult(detected=p >= query.threshold, probability=round(p, 4), label_probabilities=probs,
                          targets=targets, answers={"boxes": boxes}, duration_s=clip.duration_s,
-                         frame_times_s=list(times))
+                         frame_times_s=list(times), segment=clip.segment)

@@ -1,0 +1,144 @@
+# AgentNode
+
+The `AgentNode` is the planner. It keeps the [context](#context) of the stream, one tagged line per kind of observation and window, and when the stream ends it asks its [model](models.md) what to do, calling [tools](#tools).
+
+```python
+from visiongraph.agent import AgentNode, Tool
+from visiongraph.models import HostedModel
+
+alert = Tool("send_alert", "Notify the owner.", {"type": "object", "properties": {"message": {"type": "string"}}},
+             lambda args: {"sent": True})
+AgentNode(HostedModel(), "You watch a camera. Call send_alert if a person is there.",
+          "What the camera saw:\n{context}", toolset=[alert])
+```
+
+`AgentNode(model, system_prompt, prompt_template="{context}", toolset=None, context=None, max_turns=4, max_new_tokens=300, thinking=None, require_detection=True)`
+
+- It **keeps the context**. For each segment it adds a `<detection>` line, then a `<perception>` line once the `VisionResult` arrives, or an `<error>` line if something went wrong. It publishes a `ContextUpdate` for each change.
+- On **`End`** (published by the graph when the stream ends, see [Concepts](concepts.md#lifecycle)) it runs the **tool loop** once:
+    1. The system prompt, then `prompt_template` filled with `{context}`, go to `model.chat(...)`.
+    2. Each tool call is published as `ToolRequest`, run, and published as `ToolResponse`; the result goes back to the model.
+    3. This repeats for up to `max_turns`. The final answer is published as a `AgentResult` with its tool calls and stats.
+- A call already made with the same arguments isn't run again. Small models tend to repeat a call every turn.
+- With `require_detection` (the default), it only answers when some segment had a detection.
+- `thinking` is passed to the model on every turn (`None`: the model's default).
+
+## Context
+
+`Context(summarize=None, compact_at=30, keep_recent=10)` is what the segments of a stream produced, as lines of text in media-time order. Each window gets one line per kind of observation, marked with an XML tag that carries its time range (mm:ss into the stream) and mode. The tags let the model tell what the detector found from what the vision model described:
+
+```
+<detection start="00:00" end="00:10" mode="batch">person (p=0.93)</detection>
+<perception start="00:00" end="00:10" mode="batch">One person in a dark jacket walks to the door ...</perception>
+<detection start="00:10" end="00:20" mode="batch">nothing detected (p=0.08)</detection>
+<error start="00:24" end="00:28" mode="realtime">could not decode this segment</error>
+```
+
+- **Kinds:** `add(segment, text, kind)` sets one kind of a window: `detection`, `perception`, `error`, or the default `observation`. It replaces that kind's earlier text and keeps the window's other kinds.
+- **Order:** a window's lines always come in the same order: detection, perception, error, observation.
+- **Escaping:** text is put on one line and `<`, `>` and `&` are escaped, so whatever a model wrote can't open or close a tag.
+- **Your own:** pass a `Context` as `context=` to set compaction, or to read it from outside (`context.lines()`, `context.text()`).
+
+**Compaction** keeps a long stream's context small. When `compact_at` windows have piled up, the newest `keep_recent` stay as they are and the older ones are folded, with the previous summary, into one summary line by `summarize(previous, lines)`:
+
+```
+<summary start="00:00" end="01:20">One adult in a purple hoodie sat at the table the whole time ...</summary>
+```
+
+`llm_summarizer(model, system_prompt, max_new_tokens=200)` builds that function from a [model](models.md) (one short `generate` call, thinking off), usually the AgentNode's own. If a summary fails, the lines are kept and the next segment retries; nothing is lost.
+
+### Transcript and history
+
+Two cheap, always-on records show the whole session as the planner saw it, for logging or storing:
+
+- `node.transcript` is the conversation of the last tool loop: every message sent to the model and every reply, in order. It is `None` until the loop runs, and fills as the loop goes, so after a failure it holds what happened up to it.
+
+    | Entry | Fields |
+    | --- | --- |
+    | system and user prompts | `role` (`system` or `user`), `content` |
+    | a reply of the model | `role: "assistant"`, `turn`, `content` (raw, before cleaning), `tool_calls` `[{id, name, arguments}]`, `stats`; `repeated: True` when it only repeated calls already made, so the loop stopped without running them |
+    | a tool result | `role: "tool"`, `turn`, `tool_call_id`, `name`, `content` (the result as sent, JSON text) |
+
+- `context.history()` is everything the `Context` ever held, uncompacted, in the order it happened: `{"type": "line", "window", "start_s", "end_s", "text"}` per window (its latest lines, kept after they were folded into a summary) and `{"type": "compaction", "windows", "summary", "start_s", "end_s", "error"}` per compaction (if it failed, `summary` is `None` and `error` says why). It costs one short string per window.
+
+```python
+node = AgentNode(model, "You watch a door.", "Timeline:\n{context}", tools,
+                 Context(llm_summarizer(model, "Summarize these observations."), compact_at=30))
+...  # run the graph
+for m in node.transcript:
+    print(m["role"], m.get("name") or "", m["content"][:80])
+for e in node.context.history():
+    print(e["text"] if e["type"] == "line" else "-- compacted %s: %s" % (e["windows"], e["summary"]))
+```
+
+## Tools
+
+A tool is a function the model can call with JSON arguments.
+
+```python
+from visiongraph.agent import Tool
+
+alert = Tool(
+    name="send_alert",
+    description="Notify the owner about something that needs attention.",
+    parameters={"type": "object",
+                "properties": {"message": {"type": "string"}},
+                "required": ["message"]},          # JSON Schema of the arguments
+    fn=lambda args: {"sent": True},                # gets the arguments dict, returns JSON-serializable data
+)
+```
+
+If `fn` raises, the model gets `{"error": "..."}` and can react to it.
+
+### Giving tools to the node
+
+Pass a list of `Tool`s, or a `Toolset`, to the constructor:
+
+```python
+node = AgentNode(model, "You watch a camera.", toolset=[alert])
+# or: toolset = Toolset([alert]); node = AgentNode(model, "...", toolset=toolset)
+```
+
+A `Toolset` you pass is used as is, not copied. Changes you make to it later are seen by the node. `node.tools` is the set.
+
+### Changing tools at any time
+
+The set can be changed **at any point**: before the stream starts, while it runs, from another thread, or from **inside a tool** while the node's tool loop is running. The loop reads the set at every turn, so a change is offered to the model on its next turn.
+
+```python
+node.tools.add(Tool("open_gate", "Open the garden gate.", {"type": "object"}, open_gate))
+node.tools.add(new_alert, replace=True)                 # same name: replace it
+node.tools.update("send_alert", description="Only for intruders.")   # atomic; can also rename
+node.tools.remove("open_gate")
+node.tools.clear()
+```
+
+| method | does |
+|---|---|
+| `add(tool, replace=False)` | adds a tool; a name already in the set raises `ValueError` unless `replace` |
+| `remove(name)` | removes it and returns it, or `None` |
+| `update(name, **fields)` | changes `description`, `parameters`, `fn` or `name`, atomically (readers see the old tool or the new one); `KeyError` if missing |
+| `clear()` | removes every tool |
+| `get(name)`, `names()`, `name in set`, `len(set)`, `iter(set)` | reading |
+| `tools` | a snapshot `{name: Tool}`; changing it doesn't change the set |
+| `schemas()`, `call(name, arguments)` | what the node uses |
+
+`Toolset` is thread-safe. Tools run outside its lock, so a tool can change the set without deadlocking. A tool removed while the loop runs answers `{"error": "unknown tool <name>"}` if the model still calls it.
+
+### Example: a tool that unlocks another
+
+```python
+node = AgentNode(model, "You guard the garden.", toolset=[])
+
+def check_badge(args):
+    if args.get("badge") == "1234":
+        node.tools.add(Tool("open_gate", "Open the gate.", {"type": "object"}, open_gate))
+        node.tools.remove("check_badge")
+        return {"valid": True}
+    return {"valid": False}
+
+node.tools.add(Tool("check_badge", "Check a badge number.",
+                    {"type": "object", "properties": {"badge": {"type": "string"}}}, check_badge))
+```
+
+The model is offered `check_badge` first. After a valid badge, its next turn offers `open_gate` instead.

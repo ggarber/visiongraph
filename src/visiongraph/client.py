@@ -1,7 +1,7 @@
 """The default client: records the camera, keeps the last seconds in a ring buffer, detects
 objects, and sends the video around each detection to a server.
 
-    CameraSource ► RingBuffer ► ObjectDetectionNode ► TransportNode ═══► server
+    MediaSource ► RingBuffer ► ObjectDetectionNode ► TransportNode ═══► server
 
 As a class:
 
@@ -18,17 +18,17 @@ The video goes in chunks of `chunk_s` seconds. While nothing is detected the cli
 nothing and keeps the last `buffer_s` seconds; when an object is detected it sends those
 (mode "batch"), then the live chunks (mode "realtime") until nothing has been detected for
 `idle_s` seconds. With no objects it sends every chunk. The server gets plain
-InputVideoSegments, and what it sends back (context lines, tool calls, its answer) is printed.
+MediaSegments, and what it sends back (context lines, tool calls, its answer) is printed.
 """
 
 import argparse
 import logging
 import sys
 
-from .data import ContextUpdate, Detection, EndOfStream, Error, ReleasedSegment, Response, ToolResponse, fmt_time
+from .data import ContextUpdate, DetectionResult, End, Error, ReleasedSegment, AgentResult, ToolResponse, fmt_time
 from .graph import Graph
 from .transport import TransportNode
-from .video import CameraSource, RingBuffer
+from .media import MediaSource, RingBuffer
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def describe_received(item):
         return "server   context  %s" % item.line
     if isinstance(item, ToolResponse):
         return "server   tool     %s %s -> %s" % (item.name, item.arguments, item.result)
-    if isinstance(item, Response):
+    if isinstance(item, AgentResult):
         return "server   answer   %s" % (item.text or "(no text)")
     if isinstance(item, Error):
         return "server   error    %s: %s" % (item.node, item.message)
@@ -47,25 +47,25 @@ def describe_received(item):
 
 
 class Client:
-    """CameraSource ► RingBuffer ► ObjectDetectionNode ► TransportNode, in one graph.
+    """MediaSource ► RingBuffer ► ObjectDetectionNode ► TransportNode, in one graph.
 
     `url`: the server (ws://host:port) or a Transport. `objects`: what to detect (COCO names for
     the default YOLO detector); empty or None sends every chunk. `detector`: any Detector
     (default YoloDetector). `device` / `source`: the camera (default: the default camera), or a
     video file to stream instead. `nodes`: more nodes, added after the detection node.
-    `send`: more data types to send (e.g. Detection). `on_receive(item)`: called with everything
-    the server sends (default: prints it). Other options go to CameraSource."""
+    `send`: more data types to send (e.g. DetectionResult). `on_receive(item)`: called with everything
+    the server sends (default: prints it). Other options go to MediaSource."""
 
     def __init__(self, url, objects=("person",), detector=None, device=None, source=None, chunk_s=4.0,
                  buffer_s=8.0, idle_s=15.0, threshold=0.5, detect_fps=1.0, nodes=(), send=(), on_receive=None,
                  trace=None, **camera_options):
         from .detection import ObjectDetectionNode
 
-        self.camera = CameraSource(device=device, source=source, chunk_s=chunk_s, **camera_options)
+        self.camera = MediaSource(device=device, source=source, chunk_s=chunk_s, **camera_options)
         self.ring = RingBuffer(buffer_s=buffer_s, idle_s=idle_s, trigger=bool(objects))
         self.detection = (ObjectDetectionNode(objects, detector, threshold=threshold, fps=detect_fps)
                           if objects else None)
-        self.link = TransportNode(url, send=[ReleasedSegment, EndOfStream, *send],
+        self.link = TransportNode(url, send=[ReleasedSegment, End, *send],
                                   on_receive=on_receive or self._print)
         chain = [self.camera, self.ring] + ([self.detection] if self.detection else []) + list(nodes) + [self.link]
         self.graph = Graph(chain, name="client", trace=trace)
@@ -81,29 +81,29 @@ class Client:
     def start(self, connect_timeout=30.0):
         """Connects to the server, then starts recording."""
         if not self.link.wait_connected(connect_timeout):
-            self.link.close()
+            self._stopped = True
+            self.graph.cancel(wait=True)          # releases the link and the camera's folder
             raise ConnectionError("could not connect to the server")
         self.camera.start()
         return self
 
     def stop(self, response_timeout=60.0):
         """Stops recording, sends the last chunk and the end of the stream, waits up to
-        `response_timeout` s for the server's Response (or for it to disconnect), then closes.
-        Returns the Response, or None."""
+        `response_timeout` s for the server's AgentResult (or for it to disconnect), then closes the
+        graph (the link, the camera's temporary folder). Returns the AgentResult, or None."""
         if self._stopped:
             return self.response
         self._stopped = True
         self.camera.stop()
-        self.graph.close()                     # EndOfStream goes to the server
+        self.graph.end()                       # End goes to the server; the link stays open
         if response_timeout:
-            self.response = self.link.wait(Response, timeout=response_timeout)
-        self.link.close()
-        self.camera.cleanup()
+            self.response = self.link.wait(AgentResult, timeout=response_timeout)
+        self.graph.close()                     # releases every node
         return self.response
 
     def run(self, duration=None, response_timeout=60.0):
         """start(), then record until `duration` seconds pass, a file source ends, or Ctrl-C;
-        then stop(). Returns the server's Response, or None."""
+        then stop(). Returns the server's AgentResult, or None."""
         self.start()
         try:
             self.camera.wait(duration)
@@ -124,7 +124,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(
         prog="visiongraph-client",
         description="Record the camera in chunks, detect objects, and send the video around each detection "
-                    "to a visiongraph server.")
+                    "to a VisionGraph server.")
     p.add_argument("url", help="the server, e.g. ws://127.0.0.1:8765")
     p.add_argument("--objects", default="person",
                    help="comma-separated objects to detect (COCO names for YOLO); '' sends every chunk")
@@ -146,7 +146,7 @@ def main(argv=None):
     client = Client(args.url, objects=objects, device=args.device, source=args.source, chunk_s=args.chunk,
                     buffer_s=args.buffer, idle_s=args.idle, threshold=args.threshold, fps=args.fps,
                     realtime=not args.fast)
-    client.graph.subscribe(Detection, lambda d: print("client   detect   #%d %s" % (d.segment.index, d.short()),
+    client.graph.subscribe(DetectionResult, lambda d: print("client   detect   #%d %s" % (d.segment.index, d.short()),
                                                       flush=True))
     client.graph.subscribe(ReleasedSegment, lambda r: print(
         "client   send     #%d %s %s-%s" % (r.segment.index, r.segment.mode, fmt_time(r.segment.start_s),

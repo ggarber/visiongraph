@@ -1,19 +1,20 @@
-"""The LLM node: one context line per segment, and the tool loop at the end of the stream."""
+"""The AgentNode: one context line per segment, and the tool loop at the end of the stream."""
 
 import threading
 import unittest
 
-from visiongraph import Detection, Graph, InputVideoSegment, Response, ToolResponse, VisionResult
+from visiongraph import DetectionResult, Graph, MediaSegment, AgentResult, ToolResponse, VisionResult
 from visiongraph.data import ContextUpdate
-from visiongraph.llm import LLMNode, Tool, Toolset, parse_tool_calls
+from visiongraph.agent import AgentNode, Tool, Toolset
+from visiongraph.models import parse_tool_calls
 
 
 def detection(seg, detected=True):
-    return Detection(detected, 0.9 if detected else 0.1, {"person": 0.9 if detected else 0.1}, ["person"], {},
+    return DetectionResult(detected, 0.9 if detected else 0.1, {"person": 0.9 if detected else 0.1}, ["person"], {},
                      4.0, segment=seg)
 
 
-class FakeLLM:
+class FakeModel:
     def __init__(self, replies):
         self.replies = list(replies)
         self.prompts = []
@@ -24,12 +25,12 @@ class FakeLLM:
         return content, calls, {"s": 0.1}
 
 
-class LLMNodeTest(unittest.TestCase):
+class AgentNodeTest(unittest.TestCase):
     def run_graph(self, llm, items, tools=()):
         out = []
-        node = LLMNode(llm, "system", "Timeline:\n{context}", Toolset(tools))
+        node = AgentNode(llm, "system", "Timeline:\n{context}", Toolset(tools))
         g = Graph([node])
-        for t in (ContextUpdate, ToolResponse, Response):
+        for t in (ContextUpdate, ToolResponse, AgentResult):
             g.subscribe(t, out.append)
         for item in items:
             g.push(item)
@@ -40,8 +41,8 @@ class LLMNodeTest(unittest.TestCase):
         seen = []
         alert = Tool("send_alert", "Alert", {"type": "object"}, lambda a: seen.append(a) or {"ok": True})
         call = {"id": "c1", "name": "send_alert", "arguments": {"message": "hi"}}
-        llm = FakeLLM([("", [call]), ("", [call]), ("Alerted.", [])])
-        s0, s1 = InputVideoSegment(0, "batch", 0.0, 10.0), InputVideoSegment(1, "realtime", 10.0, 14.0)
+        llm = FakeModel([("", [call]), ("", [call]), ("Alerted.", [])])
+        s0, s1 = MediaSegment(0, "batch", 0.0, 10.0), MediaSegment(1, "realtime", 10.0, 14.0)
         d1 = detection(s1)
         node, out = self.run_graph(llm, [detection(s0, False), d1, VisionResult("A man waves.", s1, d1)], [alert])
         self.assertEqual(node.context.lines(), [
@@ -59,8 +60,8 @@ class LLMNodeTest(unittest.TestCase):
     def test_transcript_has_every_message_and_reply(self):
         alert = Tool("send_alert", "Alert", {"type": "object"}, lambda a: {"ok": True})
         call = {"id": "c1", "name": "send_alert", "arguments": {"message": "hi"}}
-        llm = FakeLLM([("Alerting.", [call]), ("Alerted.", [])])
-        s0 = InputVideoSegment(0, "batch", 0.0, 10.0)
+        llm = FakeModel([("Alerting.", [call]), ("Alerted.", [])])
+        s0 = MediaSegment(0, "batch", 0.0, 10.0)
         node, _ = self.run_graph(llm, [detection(s0)], [alert])
         t = node.transcript
         self.assertEqual([(m["role"], m.get("turn")) for m in t],
@@ -78,14 +79,14 @@ class LLMNodeTest(unittest.TestCase):
     def test_transcript_marks_a_reply_that_only_repeats_calls(self):
         call = {"id": "c1", "name": "send_alert", "arguments": {}}
         alert = Tool("send_alert", "Alert", {"type": "object"}, lambda a: {"ok": True})
-        node, _ = self.run_graph(FakeLLM([("", [call]), ("", [call])]),
-                                 [detection(InputVideoSegment(0, "batch", 0.0, 10.0))], [alert])
+        node, _ = self.run_graph(FakeModel([("", [call]), ("", [call])]),
+                                 [detection(MediaSegment(0, "batch", 0.0, 10.0))], [alert])
         self.assertTrue(node.transcript[-1]["repeated"])
         self.assertEqual(sum(m["role"] == "tool" for m in node.transcript), 1)
 
     def test_no_response_without_detection(self):
-        node, out = self.run_graph(FakeLLM([]), [detection(InputVideoSegment(0, "batch", 0.0, 10.0), False)])
-        self.assertFalse(any(isinstance(o, Response) for o in out))
+        node, out = self.run_graph(FakeModel([]), [detection(MediaSegment(0, "batch", 0.0, 10.0), False)])
+        self.assertFalse(any(isinstance(o, AgentResult) for o in out))
 
 
 class ParseToolCallsTest(unittest.TestCase):
@@ -132,7 +133,7 @@ class ToolsetTest(unittest.TestCase):
 class DynamicToolsTest(unittest.TestCase):
     """Tools given to the node's constructor, then changed while it runs."""
 
-    class ScriptedLLM:
+    class ScriptedModel:
         def __init__(self, replies):
             self.replies, self.offered = list(replies), []
 
@@ -144,20 +145,20 @@ class DynamicToolsTest(unittest.TestCase):
     def run_node(self, node):
         g = Graph([node])
         out = []
-        g.subscribe(Response, out.append)
-        g.push(detection(InputVideoSegment(0, "batch", 0.0, 10.0)))
+        g.subscribe(AgentResult, out.append)
+        g.push(detection(MediaSegment(0, "batch", 0.0, 10.0)))
         g.close(5)
         return out[-1]
 
     def test_constructor_accepts_a_list_and_keeps_a_given_toolset(self):
         empty = Toolset()
-        self.assertIs(LLMNode(self.ScriptedLLM([]), "s", toolset=empty).tools, empty)
-        node = LLMNode(self.ScriptedLLM([]), "s", toolset=[tool("a")])
+        self.assertIs(AgentNode(self.ScriptedModel([]), "s", toolset=empty).tools, empty)
+        node = AgentNode(self.ScriptedModel([]), "s", toolset=[tool("a")])
         self.assertEqual(node.tools.names(), ["a"])
         self.assertIs(node.toolset, node.tools)
 
     def test_tool_added_by_a_tool_is_offered_on_the_next_turn(self):
-        node = LLMNode(None, "s", toolset=[])
+        node = AgentNode(None, "s", toolset=[])
 
         def unlock(_):
             node.tools.add(tool("open_gate"))
@@ -165,21 +166,21 @@ class DynamicToolsTest(unittest.TestCase):
             return {"unlocked": True}
 
         node.tools.add(tool("unlock", unlock))
-        node.llm = self.ScriptedLLM([
+        node.model = self.ScriptedModel([
             ("", [{"id": "1", "name": "unlock", "arguments": {}}]),
             ("", [{"id": "2", "name": "open_gate", "arguments": {}}]),
             ("Done.", []),
         ])
         response = self.run_node(node)
-        self.assertEqual(node.llm.offered, [["unlock"], ["open_gate"], ["open_gate"]])
+        self.assertEqual(node.model.offered, [["unlock"], ["open_gate"], ["open_gate"]])
         self.assertEqual([c["name"] for c in response.tool_calls], ["unlock", "open_gate"])
 
     def test_changed_from_another_thread_before_the_step_runs(self):
-        node = LLMNode(self.ScriptedLLM([("Nothing to do.", [])]), "s", toolset=[tool("a")])
+        node = AgentNode(self.ScriptedModel([("Nothing to do.", [])]), "s", toolset=[tool("a")])
         t = threading.Thread(target=lambda: (node.tools.add(tool("b")), node.tools.update("a", description="A2")))
         t.start(); t.join()
         self.run_node(node)
-        self.assertEqual(node.llm.offered, [["a", "b"]])
+        self.assertEqual(node.model.offered, [["a", "b"]])
         self.assertEqual(node.tools.get("a").description, "A2")
 
 
@@ -199,7 +200,7 @@ class RunOnTest(unittest.TestCase):
               "</function>\n</tool_call>")
 
     def test_tool_calls_after_the_turn_are_ignored(self):
-        from visiongraph.llm.qwen import parse_tool_calls
+        from visiongraph.models import parse_tool_calls
 
         content, calls = parse_tool_calls(self.RUN_ON)
         self.assertEqual([c["name"] for c in calls], ["list_sessions", "get_session"])
@@ -207,13 +208,13 @@ class RunOnTest(unittest.TestCase):
 
     def test_also_without_special_tokens(self):
         # decoded with skip_special_tokens: the invented turns start with "user" / "assistant" lines
-        from visiongraph.llm.qwen import parse_tool_calls
+        from visiongraph.models import parse_tool_calls
 
         text = self.RUN_ON.replace("<|im_end|>", "").replace("<|im_start|>", "")
         self.assertEqual([c["name"] for c in parse_tool_calls(text)[1]], ["list_sessions", "get_session"])
 
     def test_own_turn_keeps_a_normal_answer(self):
-        from visiongraph.llm.qwen import own_turn
+        from visiongraph.models import own_turn
 
         self.assertEqual(own_turn("Nothing to do: no shoes were left out."), "Nothing to do: no shoes were left out.")
         self.assertEqual(own_turn("Done.<|im_end|>\n<|im_start|>user\nmore"), "Done.")

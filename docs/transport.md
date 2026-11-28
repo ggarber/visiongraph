@@ -1,12 +1,12 @@
-# Transport: one agent on two machines
+# Transport
 
-A `TransportNode` connects a graph to a graph in **another process**, so the steps of one agent can run where they fit best. For example, a camera decodes the video and detects objects, and a server describes the clips and plans with an LLM.
+A `TransportNode` connects a graph to a graph in **another process**, so the nodes of one agent can run where they fit best. For example, a camera decodes the media and detects objects, and a server describes the clips and plans with a model.
 
 ```
 client (camera)                                        server
-StreamSource ► DetectionNode ► Transport ═══ Transport ► LLMNode (context, tool loop)
+StreamSource ► DetectionNode ► Transport ═══ Transport ► AgentNode (context, tool loop)
                                               ▲                │
-                                              └── ContextUpdate, ToolResponse, Response ◄┘
+                                              └── ContextUpdate, ToolResponse, AgentResult ◄┘
 ```
 
 ## One node, both sides
@@ -17,18 +17,34 @@ The same node is used on both ends. `server=True` only means it listens for the 
 from visiongraph.transport import TransportNode
 
 # client: send detections and the end of the stream
-link = TransportNode("ws://server:8765", send=[Detection, EndOfStream])
+link = TransportNode("ws://server:8765", send=[DetectionResult, End])
 
 # server: send the results back
-link = TransportNode("ws://0.0.0.0:8765", server=True, send=[ContextUpdate, ToolResponse, Response])
+link = TransportNode("ws://0.0.0.0:8765", server=True, send=[ContextUpdate, ToolResponse, AgentResult])
 ```
 
 - **Sending:** data of the types in `send` that is published in the graph is sent to the peer.
-- **Receiving:** data the peer sends is **pushed into the graph**, so local nodes handle it like their own. A server's `LLMNode` gets the client's `Detection`s and adds them to its context. Received items are **never sent back**, so both sides can forward the same types without echoing.
-- **`EndOfStream`:** the peer's isn't pushed, because it would end the graph's stream twice. It sets `link.ended`, and the receiving side closes its graph when it wants to: `graph.close()` then publishes its own `EndOfStream`, so its `LLMNode` answers once.
-- **`link.wait(Response, timeout)`** returns the first item of that type received from the peer, even after the local graph has closed. `link.received(Type)` lists everything received so far.
+- **Receiving:** data the peer sends is **pushed into the graph**, so local nodes handle it like their own. A server's `AgentNode` gets the client's `DetectionResult`s and adds them to its context. Received items are **never sent back**, so both sides can forward the same types without echoing.
+- **`End`:** the peer's isn't pushed: each graph publishes its own. It sets `link.ended`, and the receiving side ends its graph when it wants to: `graph.close()` (or `graph.end()`) then publishes its own `End`, so its `AgentNode` answers once. `Begin` is never sent.
+- **`link.wait(AgentResult, timeout)`** returns the first item of that type received from the peer, even after the local graph has closed. `link.received(Type)` lists everything received so far.
 - **`on_receive=callback`** is called with everything received, on the transport's thread, e.g. to print the server's answers on a client.
-- **`link.wait_connected(timeout)`** waits for the peer, and `link.close()` sends what is queued, then disconnects.
+- **`link.wait_connected(timeout)`** waits for the peer.
+- **Closing:** `graph.close()` calls the link's `close()`, which sends what is still queued, then disconnects and removes the media files received from the peer.
+
+## Ending a stream on both sides
+
+The side that waits for an answer must not close its link before the answer arrives, so it ends its graph first and closes it later:
+
+```python
+# client
+graph.end()                                   # End goes to the server; the link stays open
+response = link.wait(AgentResult, timeout=60)    # the server's answer comes back
+graph.close()                                 # now disconnect and remove the temporary files
+
+# server
+link.ended.wait()                             # the client's End arrived
+graph.close()                                 # End: the AgentNode answers, the AgentResult is sent, then the link closes
+```
 
 ## Media travels too
 
@@ -36,10 +52,10 @@ Every built-in data type has a codec (`visiongraph/transport/codec.py`):
 
 | type | sent as |
 |---|---|
-| `InputVideoSegment` | its metadata **and its video file** (base64). A segment cut by time out of a regular mp4 is re-encoded to just its part. The receiver writes it to a temporary file |
+| `MediaSegment` | its metadata **and its media file** (base64). A segment cut by time out of a regular mp4 is re-encoded to just its part. The receiver writes it to a temporary file |
 | `VideoClip` | its frames as JPEG (base64), with their times |
-| `Detection`, `VisionResult`, `ContextUpdate`, `Error` | their fields, and the segment's metadata (not its media) |
-| `ToolRequest`, `ToolResponse`, `Response`, `EndOfStream` | their fields |
+| `DetectionResult`, `VisionResult`, `ContextUpdate`, `Error` | their fields, and their `segment` rebuilt from its metadata (index, mode, start, end, timings), without the media; a `DetectionResult` arrives without its `clip` |
+| `ToolRequest`, `ToolResponse`, `AgentResult`, `End` | their fields (`End` carries the name of the graph that ended) |
 
 So the split can happen anywhere in the graph:
 - send segments, and the server does everything;
@@ -56,7 +72,9 @@ register(MyFrame, encode=lambda f: {...}, decode=lambda data, ctx: MyFrame(...))
 send_as(MyWrapper, lambda w: w.segment)              # sent as another registered type
 ```
 
-`ReleasedSegment` (from a [RingBuffer](video.md#ringbuffer)) is sent that way: the peer receives its `InputVideoSegment`.
+`ReleasedSegment` (from a [RingBuffer](stream.md#ringbuffer)) is sent that way: the peer receives its `MediaSegment`.
+
+The wire name of a type is its class name, so both sides must run the same version of the library: a segment travels as `MediaSegment` (it was `InputVideoSegment` before VisionGraph renamed it), and the end of the stream as `End`.
 
 ## Transports
 

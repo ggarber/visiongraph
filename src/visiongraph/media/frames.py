@@ -2,6 +2,7 @@
 
 import glob
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -72,3 +73,20 @@ def pick(clip, n):
         return clip.frames, clip.times
     idx = [int((i + 0.5) * len(clip.frames) / n) for i in range(n)]
     return [clip.frames[i] for i in idx], [clip.times[i] for i in idx]
+
+
+def contact_sheet(frames, cell=512, columns=None, background=(0, 0, 0)):
+    """The frames tiled into one image, in order, left to right then top to bottom: `columns`
+    (default: the square root, rounded up) cells of `cell` x `cell` pixels, each frame scaled
+    down to fit and centered."""
+    if not frames:
+        raise ValueError("contact_sheet needs at least one frame")
+    columns = columns or math.ceil(math.sqrt(len(frames)))
+    rows = math.ceil(len(frames) / columns)
+    sheet = Image.new("RGB", (columns * cell, rows * cell), background)
+    for i, frame in enumerate(frames):
+        im = frame.convert("RGB")
+        im.thumbnail((cell, cell))
+        x, y = (i % columns) * cell, (i // columns) * cell
+        sheet.paste(im, (x + (cell - im.width) // 2, y + (cell - im.height) // 2))
+    return sheet

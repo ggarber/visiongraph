@@ -1,4 +1,4 @@
-"""What the segments of one video produced, as lines of text for the LLM.
+"""What the segments of one stream produced, as lines of text for the AgentNode's model.
 
 Each window gets one line per kind of observation, in media-time order, marked with an XML tag
 that carries its time range (mm:ss into the video) and mode, so the model can tell what an object
@@ -15,7 +15,7 @@ kinds stay. Tags are written in a fixed order: detection, perception, error, obs
 Compaction keeps a long recording's context small. The algorithm is deliberately simple and kept
 here so it can be improved on its own: when `compact_at` segment lines have piled up, the
 newest `keep_recent` are kept as they are, and the older ones are folded, together with
-the previous summary, into one summary by a short LLM call (`summarize`). The summary is then the
+the previous summary, into one summary by a short model call (`summarize`). The summary is then the
 first line:
   <summary start="00:00" end="01:20">One adult in a purple hoodie and glasses sat at the table ...</summary>
 
@@ -67,7 +67,7 @@ class Context:
         self._history_at = {}      # window index -> its line entry in _history
 
     def add(self, segment, text, kind="observation"):
-        """Sets the `kind` line of `segment` (data.InputVideoSegment), replacing that kind's earlier
+        """Sets the `kind` line of `segment` (data.MediaSegment), replacing that kind's earlier
         text. Returns the window's lines (newline-separated)."""
         if kind not in KINDS:
             raise ValueError("kind must be one of %s" % ", ".join(KINDS))
@@ -163,15 +163,15 @@ class Context:
             return len(self._lines) + (1 if self.summary is not None else 0)
 
 
-def llm_summarizer(llm, system_prompt, max_new_tokens=200):
-    """A `summarize` function backed by an llm.LLM: one short call, thinking off."""
+def llm_summarizer(model, system_prompt, max_new_tokens=200):
+    """A `summarize` function backed by a models.Model: one short call, thinking off."""
 
     def summarize(previous, lines):
         parts = []
         if previous:
             parts.append("Summary of the earlier video:\n" + previous)
         parts.append("Later observations, in time order:\n" + "\n".join(lines))
-        text, _ = llm.generate([
+        text, _ = model.generate([
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": "\n\n".join(parts)},
         ], max_new_tokens=max_new_tokens, thinking=False)

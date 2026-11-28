@@ -1,5 +1,5 @@
 """Video input: time windows, a fragmented MP4 cut into segments while it arrives, and
-InputVideoSegment.decode() (needs ffmpeg)."""
+MediaSegment.decode() (needs ffmpeg)."""
 
 import asyncio
 import os
@@ -8,10 +8,10 @@ import subprocess
 import tempfile
 import unittest
 
-from visiongraph import Detection, Error, Graph, InputVideoSegment, Node, VideoClip
+from visiongraph import DetectionResult, Error, Graph, MediaSegment, Node, VideoClip
 from visiongraph.detection import DetectionNode, Detector, Query
-from visiongraph.video import DecodeError, StreamSource
-from visiongraph.video.segmenter import time_windows
+from visiongraph.media import DecodeError, StreamSource
+from visiongraph.media.segmenter import time_windows
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 
@@ -21,7 +21,7 @@ class CountFrames(Detector):
 
     def detect(self, clip, query):
         n = len(clip.frames)
-        return Detection(n > 0, 1.0 if n else 0.0, {"frames": 1.0 if n else 0.0}, list(query.targets), {"n": n},
+        return DetectionResult(n > 0, 1.0 if n else 0.0, {"frames": 1.0 if n else 0.0}, list(query.targets), {"n": n},
                          clip.duration_s)
 
 
@@ -53,9 +53,9 @@ class StreamSourceTest(unittest.TestCase):
     def test_fmp4_cut_while_arriving_and_decoded(self):
         segments, clips, detections = [], [], []
         graph = Graph([detection_node(fps=1.0)])
-        graph.subscribe(InputVideoSegment, segments.append)
+        graph.subscribe(MediaSegment, segments.append)
         graph.subscribe(VideoClip, clips.append)
-        graph.subscribe(Detection, detections.append)
+        graph.subscribe(DetectionResult, detections.append)
         source = StreamSource(graph, buffered_s=8.0, batch_s=4.0, realtime_s=2.0, workdir=self.dir)
         with open(self.path, "rb") as f:
             while True:
@@ -63,12 +63,13 @@ class StreamSourceTest(unittest.TestCase):
                 if not chunk:
                     break
                 source.feed(chunk)
-        source.close(self.path)
-        graph.close(30)
+        source.end(self.path)
+        graph.end(30)
         files = [s.path for s in segments]
         self.assertTrue(all(os.path.exists(p) for p in files))   # decoding leaves the files...
-        source.cleanup()
-        self.assertFalse(any(os.path.exists(p) for p in files))  # ...for the source's cleanup
+        graph.close()
+        self.assertFalse(any(os.path.exists(p) for p in files))  # ...until the graph is closed
+        self.assertFalse(os.path.exists(source.dir))
         self.assertTrue(source.fragmented)
         self.assertEqual([(s.mode, s.start_s) for s in segments],
                          [("batch", 0.0), ("batch", 4.0), ("realtime", 8.0), ("realtime", 10.0)])
@@ -79,9 +80,9 @@ class StreamSourceTest(unittest.TestCase):
         self.assertTrue(all({"queued_s", "decode_s", "detect_s"} <= set(s.timings) for s in segments))
 
     def test_decode_cached_shared_and_file_kept(self):
-        seg = InputVideoSegment(0, "batch", 0.0, None, path=self.path, closed_at=0.0)
+        seg = MediaSegment(0, "batch", 0.0, None, path=self.path, closed_at=0.0)
         calls = []
-        real = InputVideoSegment._decode
+        real = MediaSegment._decode
 
         async def counted(self_, key):
             calls.append(key)
@@ -93,11 +94,11 @@ class StreamSourceTest(unittest.TestCase):
             d = await seg.decode(fps=0.5)                                          # other options: another decode
             return a, b, c, d
 
-        InputVideoSegment._decode = counted
+        MediaSegment._decode = counted
         try:
             a, b, c, d = asyncio.run(run())
         finally:
-            InputVideoSegment._decode = real
+            MediaSegment._decode = real
         self.assertIs(a, b)
         self.assertIs(a, c)
         self.assertIsNot(a, d)
@@ -110,7 +111,7 @@ class StreamSourceTest(unittest.TestCase):
         self.assertTrue(os.path.exists(self.path))      # decoding doesn't delete the file
 
     def test_decode_cut_segment(self):
-        seg = InputVideoSegment(1, "batch", 4.0, 8.0, path=self.path, cut=True)
+        seg = MediaSegment(1, "batch", 4.0, 8.0, path=self.path, cut=True)
         clip = asyncio.run(seg.decode(fps=1.0, max_px=64))
         self.assertEqual(len(clip.frames), 4)
         self.assertLessEqual(max(clip.frames[0].size), 64)
@@ -119,7 +120,7 @@ class StreamSourceTest(unittest.TestCase):
         bad = os.path.join(self.dir, "bad.mp4")
         with open(bad, "wb") as f:
             f.write(b"not a video")
-        seg = InputVideoSegment(2, "batch", 0.0, 4.0, path=bad)
+        seg = MediaSegment(2, "batch", 0.0, 4.0, path=bad)
 
         async def twice():
             out = []
@@ -137,23 +138,45 @@ class StreamSourceTest(unittest.TestCase):
         graph_errors = []
         graph = Graph([detection_node()])
         graph.subscribe(Error, graph_errors.append)
-        graph.push(InputVideoSegment(3, "batch", 0.0, 4.0, path=bad))
+        graph.push(MediaSegment(3, "batch", 0.0, 4.0, path=bad))
         graph.close(30)
         self.assertEqual([(e.node, e.segment.index, isinstance(e.exception, ValueError)) for e in graph_errors],
                          [("DetectionNode", 3, True)])
+
+    def test_results_point_at_the_decoded_segment(self):
+        from visiongraph import VisionResult
+        from visiongraph.models import Model
+        from visiongraph.vision import VisionNode
+
+        class FakeModel(Model):
+            def generate(self, messages, **kw):
+                return "a test pattern", {"prompt": 1, "new": 1, "s": 0.0}
+
+        detections, visions = [], []
+        graph = Graph([detection_node(fps=1.0), VisionNode(FakeModel(), "system", "Describe.")])
+        graph.subscribe(DetectionResult, detections.append)
+        graph.subscribe(VisionResult, visions.append)
+        seg = MediaSegment(0, "batch", 0.0, 12.0, path=self.path)
+        graph.push(seg)
+        graph.close(30)
+        (d,), (v,) = detections, visions
+        self.assertIs(d.segment, seg)        # CountFrames left it out: the node set it
+        self.assertIs(d.clip.segment, seg)
+        self.assertIs(v.segment, seg)
+        self.assertIs(v.detection, d)
 
     def test_nodes_share_one_decode(self):
         seen = []
 
         class Watcher(Node):
             def setup(self):
-                self.subscribe(Detection, self.on)
+                self.subscribe(DetectionResult, self.on)
 
             async def on(self, d):
                 seen.append((d.clip, await d.segment.decode(fps=1.0)))
 
         graph = Graph([detection_node(fps=1.0), Watcher()])
-        graph.push(InputVideoSegment(0, "batch", 0.0, 12.0, path=self.path))
+        graph.push(MediaSegment(0, "batch", 0.0, 12.0, path=self.path))
         graph.close(30)
         self.assertEqual(len(seen), 1)
         self.assertIs(seen[0][0], seen[0][1])

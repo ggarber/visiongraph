@@ -1,6 +1,6 @@
 # Examples
 
-The examples are in [`examples/`](https://github.com/ggarber/claudecam/tree/main/visiongraph/examples), one folder each. Each folder has a **`server.py`** that runs the agent's analysis and a **`client.py`** that records the camera, or a file with `--source video.mp4`, and sends it over a WebSocket. Start the server first:
+The examples are in [`examples/`](https://github.com/ggarber/claudecam/tree/main/visiongraph/examples), one folder each. [`getting_started/agent.py`](getting-started.md) runs in one process, without a GPU or an API key. Every other folder has a **`server.py`** that runs the agent's analysis and a **`client.py`** that records the camera, or a file with `--source video.mp4`, and sends it over a WebSocket. Start the server first:
 
 ```bash
 pip install "visiongraph[ws]"
@@ -8,12 +8,12 @@ python examples/<name>/server.py                    # listens on ws://0.0.0.0:87
 python examples/<name>/client.py                    # the default camera; --url ws://SERVER:8765, --source video.mp4
 ```
 
-The client runs until Ctrl-C, `--duration S`, or the end of its `--source` file. It then sends the end of the stream and prints what the server sent back. Add `TRACE=1` to either side to [trace](tracing.md) what flows through it.
+The client runs until Ctrl-C, `--duration S`, or the end of its `--source` file. It then ends its graph (`End` goes to the server), prints what the server sent back, and closes it. Add `TRACE=1` to either side to [trace](tracing.md) what flows through it.
 
 | example | client | server |
 |---|---|---|
 | `print_detections` | sends every chunk | its own detector and node, no model |
-| `alert_on_person` | the [default client](client.md): YOLO, then the video around each person | Laya + Qwen: detect, describe, alert |
+| `alert_on_person` | the [default client](client.md): YOLO, then the video around each person | Laya + Qwen (or OpenAI): detect, describe, alert |
 | `distributed` | detects, and sends only the detections | plans with the detections in its context |
 | `occupancy` | the default client, also sending its YOLO detections (with boxes) | counts people per chunk, alerts over a limit, totals at the end; no model |
 | `dynamic_tools` | sends every chunk | a planner whose tools change while it runs (`arm` adds `sound_alarm`) |
@@ -37,8 +37,8 @@ server   context  <detection start="00:04" end="00:08" mode="realtime">nothing d
 The full loop, split between a camera and a GPU server:
 
 1. The **client** is the [default client](client.md). It runs YOLO on each 4 s chunk. When a person appears, it sends the 8 s before the person appeared, then the live video until no one has been seen for 15 s.
-2. The **server** checks each chunk for a person with Laya, and describes what they do with Qwen.
-3. When the client stops, the server's Qwen decides whether to call a `send_alert` tool, which a `Notifier` throttles. The context lines, tool calls and answer go back to the client.
+2. The **server** checks each chunk for a person with Laya, and describes what they do with Qwen (`HostedModel`).
+3. When the client stops, the same model decides whether to call a `send_alert` tool, which a `Notifier` throttles. The context lines, tool calls and answer go back to the client.
 
 ```bash
 pip install "visiongraph[ws,laya,qwen]"     # on the server; downloads the models once
@@ -47,14 +47,19 @@ pip install "visiongraph[ws,yolo]"          # on the client
 python examples/alert_on_person/client.py   # same as: visiongraph-client ws://127.0.0.1:8765 --objects person
 ```
 
-Use `QWEN_MODEL_ID=Qwen/Qwen3.5-0.8B` on a small server.
+Use `QWEN_MODEL_ID=Qwen/Qwen3.5-0.8B` on a small server. Without a GPU, use OpenAI for both: `--detector openai` (`OpenAIDetector`) and `--model openai` (`OpenAIModel`, for the VisionNode and the AgentNode), with the key in the environment ([credentials](models.md#credentials)):
+
+```bash
+pip install "visiongraph[ws,http]"
+OPENAI_API_KEY=... python examples/alert_on_person/server.py --detector openai --model openai
+```
 
 ## distributed
 
 One agent on two machines, connected by a [TransportNode](transport.md). This time the video stays on the camera:
 
-- **Client** (e.g. a camera): a `CameraSource` followed by an `ObjectDetectionNode`. It sends only the `Detection`s.
-- **Server:** an `LLMNode` that plans with the client's detections in its context. Its tool results and answer come back to the client.
+- **Client** (e.g. a camera): a `MediaSource` followed by an `ObjectDetectionNode`. It sends only the `DetectionResult`s.
+- **Server:** an `AgentNode` that plans with the client's detections in its context. Its tool results and answer come back to the client.
 
 ```bash
 python examples/distributed/server.py
@@ -69,14 +74,14 @@ server  response   Alerted the owner.
 ```
 
 No model is needed by default:
-- **Detection:** a motion detector. `--detector yolo --objects person` uses YOLO on the client instead.
-- **Planning:** a rule-based stand-in for the LLM. `--llm qwen` uses Qwen3.5 on the server instead.
+- **DetectionResult:** a motion detector. `--detector yolo --objects person` uses YOLO on the client instead.
+- **Planning:** a rule-based stand-in for a model. `--llm hosted` uses Qwen3.5 on the server instead (`HostedModel`), and `--llm openai` uses `OpenAIModel` (`OPENAI_API_KEY`; `OPENAI_MODEL` picks the model).
 
 ## occupancy
 
 Counting people, with no model on the server:
 
-- The **client** is the [default client](client.md) with `send=[Detection]`. Every chunk's YOLO detection goes to the server, boxes included, even while the ring buffer holds the video back. With `idle_s=None`, once someone appears it keeps sending.
+- The **client** is the [default client](client.md) with `send=[DetectionResult]`. Every chunk's YOLO detection goes to the server, boxes included, even while the ring buffer holds the video back. With `idle_s=None`, once someone appears it keeps sending.
 - The **server** is a node of its own, `Occupancy`. It counts the people in each chunk: the most "person" boxes in any one frame. It sends a context line per chunk ("nobody", "1 person", "2 people") and alerts through a `Notifier` when more than `--max-people` are in view. The Notifier drops near-duplicate alerts and stops after 3. At the end of the stream it answers with the totals.
 
 ```bash
@@ -98,15 +103,15 @@ Answer: Occupied 00:12 of 01:11; at most 1 person at once.
 
 ## dynamic_tools
 
-[Tools](tools.md) that change while the agent runs. The planner always has `arm` and `disarm`; `sound_alarm` only exists while the system is armed. Two things change the tools:
+[Tools](agent.md#tools) that change while the agent runs. The planner always has `arm` and `disarm`; `sound_alarm` only exists while the system is armed. Two things change the tools:
 
-- **The LLM itself:** calling `arm` adds `sound_alarm` to the `Toolset` in the middle of the tool loop. The loop re-reads the tools every turn, so the model gets it on its next turn.
+- **The model itself:** calling `arm` adds `sound_alarm` to the `Toolset` in the middle of the tool loop. The loop re-reads the tools every turn, so the model gets it on its next turn.
 - **Another thread:** `--armed-after S` arms the system from a timer, as a schedule or a phone app would. A `Toolset` is thread-safe.
 
 The server detects motion itself with an `ObjectDetectionNode` and a small detector of its own, so the client sends every chunk.
 
 ```bash
-python examples/dynamic_tools/server.py                    # or --armed-after 10, or --llm qwen
+python examples/dynamic_tools/server.py                    # or --armed-after 10, or --llm hosted / openai
 python examples/dynamic_tools/client.py --source video.mp4
 ```
 
@@ -118,4 +123,4 @@ server  tool       sound_alarm {'sounded': True}
 server  answer     Done: arm, sound_alarm.
 ```
 
-No model is needed by default: a rule-based stand-in for the LLM uses only the tools it's offered on each turn. `--llm qwen` plans with Qwen3.5 instead.
+No model is needed by default: a rule-based stand-in for a model uses only the tools it's offered on each turn. `--llm hosted` plans with Qwen3.5 instead, `--llm openai` with OpenAI.

@@ -6,13 +6,15 @@ Generated from the docstrings.
 
 ::: visiongraph.data
 
-::: visiongraph.video
+::: visiongraph.media
 
 ::: visiongraph.detection
 
 ::: visiongraph.vision
 
-::: visiongraph.llm
+::: visiongraph.models
+
+::: visiongraph.agent
 
 ::: visiongraph.notify
 

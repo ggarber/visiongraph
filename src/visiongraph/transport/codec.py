@@ -1,8 +1,8 @@
 """Data objects <-> JSON messages, so a TransportNode can send them to another process.
 
 A message is {"type": <name>, "data": {...}}. Every built-in data type has a codec, media
-included: an InputVideoSegment carries its video file (base64), a VideoClip its frames (JPEG,
-base64). Objects that point to others (a Detection's segment and clip) carry the segment's
+included: a MediaSegment carries its video file (base64), a VideoClip its frames (JPEG,
+base64). Objects that point to others (a DetectionResult's segment and clip) carry the segment's
 metadata only, not its media. Apps register codecs for their own types with `register`; a plain
 dataclass whose fields are JSON-friendly needs no functions.
 """
@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import tempfile
 
-from ..data import (ContextUpdate, Detection, EndOfStream, Error, InputVideoSegment, ReleasedSegment, Response, ToolRequest,
+from ..data import (ContextUpdate, DetectionResult, End, Error, MediaSegment, ReleasedSegment, AgentResult, ToolRequest,
                     ToolResponse, VideoClip, VisionResult)
 
 _CODECS = {}   # name -> (cls, encode, decode)
@@ -25,9 +25,11 @@ _ALIASES = {}  # cls -> function turning an instance into an object of a registe
 
 def register(cls, encode=None, decode=None, name=None):
     """Lets `cls` travel: `encode(obj) -> dict` and `decode(dict, ctx) -> obj`. Without them, the
-    dataclass fields are sent as they are (they must be JSON-serializable)."""
+    dataclass fields are sent as they are (they must be JSON-serializable), except `source`, which
+    never travels: on the receiving side it is the TransportNode that pushed the event."""
     name = name or cls.__name__
-    encode = encode or (lambda obj: {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)})
+    encode = encode or (lambda obj: {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)
+                                     if f.name != "source"})
     decode = decode or (lambda data, ctx: cls(**data))
     _CODECS[name] = (cls, encode, decode)
     _NAMES[cls] = name
@@ -35,7 +37,7 @@ def register(cls, encode=None, decode=None, name=None):
 
 def send_as(cls, convert):
     """Instances of `cls` are sent as `convert(obj)`, an object of a registered type: the peer
-    receives that type (e.g. a ReleasedSegment arrives as its InputVideoSegment)."""
+    receives that type (e.g. a ReleasedSegment arrives as its MediaSegment)."""
     _ALIASES[cls] = convert
 
 
@@ -88,7 +90,7 @@ def segment_meta(seg):
 
 
 def segment_from_meta(meta):
-    return None if meta is None else InputVideoSegment(**meta)
+    return None if meta is None else MediaSegment(**meta)
 
 
 def _segment_media(seg):
@@ -121,7 +123,7 @@ def _encode_segment(seg):
 
 def _decode_segment(data, ctx):
     media = data.pop("media", None)
-    seg = InputVideoSegment(**data)
+    seg = MediaSegment(**data)
     if media is not None:
         seg.path = ctx.write(base64.b64decode(media))
     return seg
@@ -155,7 +157,7 @@ def _encode_detection(d):
 
 def _decode_detection(data, ctx):
     seg = segment_from_meta(data.pop("segment", None))
-    return Detection(**data, segment=seg)
+    return DetectionResult(**data, segment=seg)
 
 
 def _encode_vision(v):
@@ -176,15 +178,15 @@ def _decode_error(data, ctx):
     return Error(data["node"], None, RuntimeError(data["message"]), segment_from_meta(data.get("segment")))
 
 
-register(InputVideoSegment, _encode_segment, _decode_segment)
+register(MediaSegment, _encode_segment, _decode_segment)
 send_as(ReleasedSegment, lambda r: r.segment)
 register(VideoClip, _encode_clip, _decode_clip)
-register(Detection, _encode_detection, _decode_detection)
+register(DetectionResult, _encode_detection, _decode_detection)
 register(VisionResult, _encode_vision, _decode_vision)
 register(ContextUpdate, lambda u: {"line": u.line, "segment": segment_meta(u.segment)},
          lambda d, ctx: ContextUpdate(d["line"], segment_from_meta(d.get("segment"))))
 register(ToolRequest)
 register(ToolResponse)
-register(Response)
-register(EndOfStream, lambda e: {}, lambda d, ctx: EndOfStream())
+register(AgentResult)
+register(End, lambda e: {"graph": e.graph}, lambda d, ctx: End(d.get("graph", "")))
 register(Error, _encode_error, _decode_error)

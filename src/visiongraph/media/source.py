@@ -1,4 +1,4 @@
-"""Turns an incoming video stream into InputVideoSegments pushed into a graph."""
+"""Turns an incoming media stream into MediaSegments pushed into a graph."""
 
 import logging
 import os
@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import time
 
-from ..data import BATCH, REALTIME, InputVideoSegment
+from ..data import BATCH, REALTIME, MediaSegment
 from . import frames
 from .segmenter import Chunker, time_windows
 
@@ -14,10 +14,11 @@ log = logging.getLogger(__name__)
 
 
 class StreamSource:
-    """Feed it the bytes of a fragmented MP4 as they arrive (`feed`), then `close(path)` with the
+    """Feed it the bytes of a fragmented MP4 as they arrive (`feed`), then `end(path)` with the
     complete file. Each window becomes a standalone file in a temporary directory, pushed into
-    `graph` as an InputVideoSegment as soon as it is complete. A regular (non-fragmented) mp4
-    can't be cut while it arrives: `close` cuts it by time instead.
+    `graph` as a MediaSegment as soon as it is complete. A regular (non-fragmented) mp4
+    can't be cut while it arrives: `end` cuts it by time instead. It isn't a node, but it belongs
+    to the graph: graph.close() (or cancel()) removes its temporary directory.
 
     `buffered_s`: seconds at the start of the stream that were recorded earlier ("batch"; None:
     everything). Batch windows are `batch_s` long, live ("realtime") ones `realtime_s`."""
@@ -31,6 +32,7 @@ class StreamSource:
         self.name = name
         self.clock = clock
         self.dir = tempfile.mkdtemp(prefix=name + "-", dir=workdir)
+        graph.on_close(self._release)   # graph.close() / cancel() removes the windows' folder
         self.chunker = Chunker(buffered_s, self._on_window, clock, self.lengths)
 
     @property
@@ -51,18 +53,18 @@ class StreamSource:
             f.write(w.data)
         log.info("[%s] window %d (%s %.1f-%s s, %d fragments) queued", self.name, w.index, w.mode,
                  w.start_s, "?" if w.end_s is None else "%.1f" % w.end_s, w.fragments)
-        self.graph.push(source=self.name, data=InputVideoSegment(w.index, w.mode, w.start_s, w.end_s, path=path,
+        self.graph.push(source=self, data=MediaSegment(w.index, w.mode, w.start_s, w.end_s, path=path,
                                           fragments=w.fragments, closed_at=w.closed_at))
 
-    def close(self, path):
-        """The stream ended; `path` is the complete video. Raises DecodeError if it isn't a
-        fragmented MP4 and can't be read either."""
+    def end(self, path):
+        """The stream ended; `path` is the complete file. Raises DecodeError if it isn't a
+        fragmented MP4 and can't be read either. The graph's end() / close() come after."""
         self.chunker.close()
         if self.fragmented:
             return
         for w in time_windows(frames.duration(path), self.buffered_s, self.lengths, self.min_s):
-            self.graph.push(source=self.name, data=InputVideoSegment(w.index, w.mode, w.start_s, w.end_s, path=path, cut=True,
+            self.graph.push(source=self, data=MediaSegment(w.index, w.mode, w.start_s, w.end_s, path=path, cut=True,
                                               closed_at=self.clock()))
 
-    def cleanup(self):
+    def _release(self):
         shutil.rmtree(self.dir, ignore_errors=True)

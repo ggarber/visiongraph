@@ -2,11 +2,11 @@
 
 ## Tests
 
-No models are needed. The video tests need ffmpeg.
+No models, GPU or API keys are needed. The media tests need ffmpeg; the WebSocket and OpenAI tests (against a local fake server) need the `ws` and `http` extras, and are skipped without them.
 
 ```bash
 cd visiongraph
-uv run python -m unittest discover tests          # or: make test
+uv run --extra ws --extra http python -m unittest discover tests          # or: make test
 ```
 
 ## Building these docs

@@ -4,7 +4,7 @@ import logging
 import os
 from collections import deque
 
-from ..data import BATCH, REALTIME, Detection, EndOfStream, InputVideoSegment, ReleasedSegment
+from ..data import BATCH, REALTIME, DetectionResult, End, MediaSegment, ReleasedSegment
 from ..graph import Node
 
 log = logging.getLogger(__name__)
@@ -13,8 +13,8 @@ log = logging.getLogger(__name__)
 class RingBuffer(Node):
     """Holds the last `buffer_s` seconds of segments (before the newest one), and releases video only around detections.
 
-    - While idle, every InputVideoSegment is stored; older ones drop out (their files are deleted).
-    - When a `Detection` with `detected=True` arrives (e.g. from an ObjectDetectionNode later in
+    - While idle, every MediaSegment is stored; older ones drop out (their files are deleted).
+    - When a `DetectionResult` with `detected=True` arrives (e.g. from an ObjectDetectionNode later in
       the graph), it publishes the stored segments as ReleasedSegment, oldest first, with mode
       BATCH; then the detected segment and every new one as it arrives, with mode REALTIME.
     - After `idle_s` seconds of video without a detection it stops and stores again (None: never
@@ -23,7 +23,7 @@ class RingBuffer(Node):
 
     Put it before the detection node, so it stores a segment before that segment is detected.
     Released segments are their own type so that a TransportNode sends only those:
-    `TransportNode(url, send=[ReleasedSegment, EndOfStream])`. With `delete=True` a released
+    `TransportNode(url, send=[ReleasedSegment, End])`. With `delete=True` a released
     segment's file is deleted once the next segment arrives (it has been sent by then)."""
 
     def __init__(self, buffer_s=8.0, idle_s=15.0, trigger=True, delete=True, name="ring"):
@@ -40,9 +40,9 @@ class RingBuffer(Node):
         self._released_ids = set()
 
     def setup(self):
-        self.subscribe(InputVideoSegment, self.on_segment)
-        self.subscribe(Detection, self.on_detection)
-        self.subscribe(EndOfStream, self.on_end)
+        self.subscribe(MediaSegment, self.on_segment)
+        self.subscribe(DetectionResult, self.on_detection)
+        self.subscribe(End, self.on_end)
 
     @property
     def stored(self):
@@ -109,3 +109,7 @@ class RingBuffer(Node):
         for seg in self._stored:
             self._remove(seg)
         self._stored.clear()
+
+    def close(self):
+        """Removes the files of the segments still held (also when the stream was cancelled)."""
+        self.on_end(None)

@@ -8,9 +8,9 @@ import unittest
 
 from PIL import Image
 
-from visiongraph import (ContextUpdate, Detection, EndOfStream, Graph, InputVideoSegment, Node, Response, ToolResponse,
+from visiongraph import (Begin, ContextUpdate, DetectionResult, End, Graph, MediaSegment, Node, AgentResult, ToolResponse,
                          VideoClip, VisionResult)
-from visiongraph.llm import LLMNode
+from visiongraph.agent import AgentNode
 from visiongraph.transport import TransportNode, memory_pair
 from visiongraph.transport import codec
 
@@ -22,14 +22,14 @@ except ImportError:
 
 
 def seg(i):
-    return InputVideoSegment(i, "batch", i * 4.0, i * 4.0 + 4)
+    return MediaSegment(i, "batch", i * 4.0, i * 4.0 + 4)
 
 
 def detection(s, label="person", p=0.9):
-    return Detection(p >= 0.5, p, {label: p, "nothing": 1 - p}, [label], {}, 4.0, segment=s)
+    return DetectionResult(p >= 0.5, p, {label: p, "nothing": 1 - p}, [label], {}, 4.0, segment=s)
 
 
-class FakeLLM:
+class FakeModel:
     def __init__(self):
         self.prompts = []
 
@@ -51,17 +51,25 @@ class CodecTest(unittest.TestCase):
     def test_results_round_trip(self):
         d, ctx = roundtrip(detection(seg(3)))
         self.assertEqual((d.segment.index, d.segment.start_s, d.short()), (3, 12.0, "person (p=0.90)"))
-        v, _ = roundtrip(VisionResult("A man waves.", seg(1), detection(seg(1))))
+        self.assertIsInstance(d.segment, MediaSegment)   # rebuilt from its metadata, without the media
+        self.assertEqual(d.segment.path, "")
+        v, ctx_v = roundtrip(VisionResult("A man waves.", seg(1), detection(seg(1))))
+        ctx_v.cleanup()
         self.assertEqual((v.text, v.detection.short(), v.segment.index), ("A man waves.", "person (p=0.90)", 1))
-        r, _ = roundtrip(ToolResponse("c1", "send_alert", {"message": "hi"}, {"delivered": True}))
+        r, ctx_r = roundtrip(ToolResponse("c1", "send_alert", {"message": "hi"}, {"delivered": True}))
+        ctx_r.cleanup()
         self.assertEqual((r.name, r.result), ("send_alert", {"delivered": True}))
-        self.assertIsInstance(roundtrip(EndOfStream())[0], EndOfStream)
+        end, ctx_e = roundtrip(End("client"))
+        ctx_e.cleanup()
+        self.assertEqual(end.graph, "client")
+        with self.assertRaises(TypeError):
+            TransportNode(memory_pair()[0], send=[Begin])   # each graph has its own
         ctx.cleanup()
 
     def test_media_travels(self):
         with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as f:
             f.write(b"\x00\x00\x00\x18ftypmp42" + os.urandom(1000))
-        s = InputVideoSegment(0, "realtime", 0.0, 4.0, path=f.name)
+        s = MediaSegment(0, "realtime", 0.0, 4.0, path=f.name)
         got, ctx = roundtrip(s)
         with open(got.path, "rb") as a, open(f.name, "rb") as b:
             self.assertEqual(a.read(), b.read())
@@ -78,26 +86,26 @@ class Detector(Node):
     """Client side: turns segments into detections (stands in for a real detector)."""
 
     def setup(self):
-        self.subscribe(InputVideoSegment, lambda s: self.publish(detection(s)))
+        self.subscribe(MediaSegment, lambda s: self.publish(detection(s)))
 
 
 def run_distributed(client_transport, server_transport):
-    """Client: segments -> detections -> sent. Server: detections -> LLMNode -> Response -> sent back."""
-    llm = FakeLLM()
-    server_node = TransportNode(server_transport, server=True, send=[Response, ContextUpdate])
-    llm_node = LLMNode(llm, "system", "Timeline:\n{context}")
+    """Client: segments -> detections -> sent. Server: detections -> AgentNode -> AgentResult -> sent back."""
+    llm = FakeModel()
+    server_node = TransportNode(server_transport, server=True, send=[AgentResult, ContextUpdate])
+    llm_node = AgentNode(llm, "system", "Timeline:\n{context}")
     server = Graph([server_node, llm_node], name="server")
-    client_node = TransportNode(client_transport, send=[Detection, EndOfStream])
+    client_node = TransportNode(client_transport, send=[DetectionResult, End])
     client = Graph([Detector(), client_node], name="client")
     for i in range(3):
         client.push(seg(i))
-    client.close(10)                      # its EndOfStream goes to the server
-    assert server_node.ended.wait(10), "the server never got EndOfStream"
-    server.close(10)                      # the LLMNode answers; the Response goes back
-    response = client_node.wait(Response, timeout=10)
+    client.end(10)                        # its End goes to the server; the link stays open
+    assert server_node.ended.wait(10), "the server never got End"
+    server.close(10)                      # the AgentNode answers; the AgentResult goes back, then the link closes
+    response = client_node.wait(AgentResult, timeout=10)
     lines = [u.line for u in client_node._received if isinstance(u, ContextUpdate)]
-    client_node.close()
-    server_node.close()
+    client.close(10)
+    assert not os.path.exists(client_node._ctx.dir) and not os.path.exists(server_node._ctx.dir)
     return llm, response, lines
 
 
@@ -113,16 +121,27 @@ class TransportTest(unittest.TestCase):
     def test_received_items_are_not_echoed(self):
         a, b = memory_pair()
         got_back = []
-        node_a = TransportNode(a, send=[Detection])
+        node_a = TransportNode(a, send=[DetectionResult])
         g_a = Graph([node_a])
-        node_b = TransportNode(b, server=True, send=[Detection])   # forwards the same type
+        node_b = TransportNode(b, server=True, send=[DetectionResult])   # forwards the same type
         g_b = Graph([node_b])
-        g_b.subscribe(Detection, lambda d: got_back.append("b"))
-        g_a.subscribe(Detection, lambda d: got_back.append("a"))
-        g_a.publish(detection(seg(0)))
-        node_b.wait(Detection, timeout=5)
+        g_b.subscribe(DetectionResult, lambda d: got_back.append("b"))
+        g_a.subscribe(DetectionResult, lambda d: got_back.append("a"))
+        sent = detection(seg(0))
+        g_a.publish(sent)
+        received = node_b.wait(DetectionResult, timeout=5)
         g_a.close(5), g_b.close(5)
         self.assertEqual(sorted(got_back), ["a", "b"])   # b got it once and didn't send it back to a
+        self.assertIsNone(sent.source)                    # the app published it from outside
+        self.assertIs(received.source, node_b)            # on the peer: the TransportNode that pushed it
+
+    def test_source_is_never_serialized(self):
+        d = detection(seg(0))
+        d.source = object()
+        message = codec.encode(d)
+        self.assertNotIn("source", message["data"])
+        message = codec.encode(AgentResult("ok", [], source=object()))
+        self.assertNotIn("source", message["data"])
 
     @unittest.skipUnless(HAVE_WS, "needs websockets (pip install visiongraph[ws])")
     def test_over_a_real_websocket(self):
@@ -142,18 +161,24 @@ class TraceTest(unittest.TestCase):
             g.push(seg(5))
             g.close(5)
         text = "\n".join(logs.output)
-        self.assertIn("push InputVideoSegment #5 (from outside)", text)
-        self.assertIn("publish InputVideoSegment #5 (by queue)", text)
-        self.assertIn("Detector handled InputVideoSegment", text)
-        self.assertIn("publish Detection #5 person (p=0.90) (by Detector)", text)
+        self.assertIn("push MediaSegment #5 (from outside)", text)
+        self.assertIn("publish MediaSegment #5 (by queue)", text)
+        self.assertIn("Detector handled MediaSegment", text)
+        self.assertIn("publish DetectionResult #5 person (p=0.90) (by Detector)", text)
+        self.assertIn("publish Begin (by the graph)", text)
+        self.assertIn("publish End (by the graph)", text)
 
     def test_env_var_turns_it_on(self):
         os.environ["TRACE"] = "1"
         try:
-            self.assertTrue(Graph([], name="t").trace)
+            g = Graph([], name="t")
+            self.assertTrue(g.trace)
+            g.cancel(wait=True)
         finally:
             del os.environ["TRACE"]
-        self.assertFalse(Graph([], name="t2").trace)
+        g = Graph([], name="t2")
+        self.assertFalse(g.trace)
+        g.cancel(wait=True)
 
 
 if __name__ == "__main__":

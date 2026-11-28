@@ -1,5 +1,5 @@
-"""Qwen3.5 running in-process (transformers). One instance can serve the vision node
-(vision.HostedVisionModel) and the LLM node.
+"""HostedModel: Qwen3.5 running in this process (transformers). One instance can serve the
+VisionNode and the AgentNode: a lock keeps one generation at a time on the shared GPU.
 
 Messages use the OpenAI chat shape. A video goes in as {"type": "video"} in a user message
 plus `video=` frames; tool calls come back parsed from Qwen's XML <tool_call> format.
@@ -13,7 +13,7 @@ import time
 import uuid
 
 from ..device import pick_device
-from .base import LLM
+from .base import Model
 
 log = logging.getLogger(__name__)
 
@@ -56,9 +56,12 @@ def parse_tool_calls(text):
     return content, calls
 
 
-class LocalQwen(LLM):
+class HostedModel(Model):
+    """Qwen3.5 in this process, on cuda, mps or cpu (pip install "visiongraph[qwen]")."""
+
     def __init__(self, model_id="Qwen/Qwen3.5-2B", device="", thinking=False):
-        """`thinking`: the default for calls that don't say."""
+        """`device`: empty picks cuda, then mps, then cpu. `thinking`: the default for calls that
+        don't say."""
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
@@ -119,6 +122,10 @@ class LocalQwen(LLM):
                  "s": round(time.monotonic() - started, 2)}
         log.info("qwen: %s", stats)
         return result, stats
+
+    def describe(self, frames, fps, system, prompt, max_new_tokens=200):
+        frames = list(frames[: len(frames) - len(frames) % 2] or frames * 2)  # Qwen pairs frames
+        return super().describe(frames, fps, system, prompt, max_new_tokens=max_new_tokens)
 
     def chat(self, messages, *, tools=None, max_new_tokens=512, thinking=None):
         text, stats = self.generate(messages, tools=tools, max_new_tokens=max_new_tokens, thinking=thinking)

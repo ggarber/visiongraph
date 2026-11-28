@@ -10,8 +10,8 @@ Pair it with examples/occupancy/client.py, which sends its YOLO detections with 
 
 import argparse
 
-from visiongraph import ContextUpdate, Detection, EndOfStream, Graph, Node, Response, fmt_time
-from visiongraph.llm import Context
+from visiongraph import ContextUpdate, DetectionResult, End, Graph, Node, AgentResult, fmt_time
+from visiongraph.agent import Context
 from visiongraph.notify import CallbackChannel, Notifier
 from visiongraph.transport import TransportNode
 
@@ -30,7 +30,7 @@ def people_in(detection, min_confidence=0.5):
 
 
 class Occupancy(Node):
-    """Detection -> a ContextUpdate per chunk ("2 people"), alerts over `max_people`, and a Response
+    """DetectionResult -> a ContextUpdate per chunk ("2 people"), alerts over `max_people`, and a AgentResult
     with the totals at the end of the stream."""
 
     def __init__(self, notifier, max_people=1):
@@ -40,8 +40,8 @@ class Occupancy(Node):
         self.counts = {}      # chunk index -> (start_s, end_s, people)
 
     def setup(self):
-        self.subscribe(Detection, self.on_detection)
-        self.subscribe(EndOfStream, self.on_end)
+        self.subscribe(DetectionResult, self.on_detection)
+        self.subscribe(End, self.on_end)
 
     def on_detection(self, d):
         seg = d.segment
@@ -58,7 +58,7 @@ class Occupancy(Node):
         occupied = sum(e - s for s, e, n in self.counts.values() if n > 0)
         total = sum(e - s for s, e, _ in self.counts.values())
         peak = max((n for _, _, n in self.counts.values()), default=0)
-        self.publish(Response("Occupied %s of %s; at most %d %s at once." % (
+        self.publish(AgentResult("Occupied %s of %s; at most %d %s at once." % (
             fmt_time(occupied), fmt_time(total), peak, "person" if peak == 1 else "people"), []))
 
 
@@ -71,17 +71,16 @@ def main():
 
     notifier = Notifier([CallbackChannel(lambda n: print("*** ALERT [%s] %s" % (n["severity"], n["message"]),
                                                          flush=True))], max_per_video=3)
-    link = TransportNode("ws://%s:%d" % (args.host, args.port), server=True, send=[ContextUpdate, Response])
+    link = TransportNode("ws://%s:%d" % (args.host, args.port), server=True, send=[ContextUpdate, AgentResult])
     occupancy = Occupancy(notifier, args.max_people)
     # The client's Detections are pushed into this graph; its video segments arrive too (they could
     # go to a DetectionNode and a VisionNode), but this server only needs the counts.
     graph = Graph([link, occupancy], name="server")
     graph.subscribe(ContextUpdate, lambda u: print(u.line, flush=True))
-    graph.subscribe(Response, lambda r: print("Answer:", r.text, flush=True))
+    graph.subscribe(AgentResult, lambda r: print("Answer:", r.text, flush=True))
     print("listening on ws://%s:%d" % (args.host, args.port), flush=True)
     link.ended.wait()        # the client stopped
-    graph.close()            # Occupancy publishes the totals; they go back to the client
-    link.close()
+    graph.close()            # End: Occupancy publishes the totals; they go back to the client, then the link closes
 
 
 if __name__ == "__main__":

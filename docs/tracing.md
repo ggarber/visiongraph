@@ -10,15 +10,16 @@ TRACE=1 python examples/distributed/server.py
 ```
 
 ```
-[server] push Detection #0 movement (p=1.00) (from TransportNode(server))
-[server] publish Detection #0 movement (p=1.00) (by queue)
-[server] publish ContextUpdate #0 line='<detection start="00:00" end="00:04" mode="realtime">movement (p=1.00)</detection>' (by LLMNode)
+[server] push DetectionResult #0 movement (p=1.00) (from TransportNode(server))
+[server] publish DetectionResult #0 movement (p=1.00) (by queue)
+[server] publish ContextUpdate #0 line='<detection start="00:00" end="00:04" mode="realtime">movement (p=1.00)</detection>' (by AgentNode)
 [server]   TransportNode(server) handled ContextUpdate (0.0 ms)
-[server]   LLMNode handled Detection (0.2 ms)
+[server]   AgentNode handled DetectionResult (0.2 ms)
 ```
 
 - **Reading the lines:**
-  - `push` lines are items handed to the graph from outside its thread: a `CameraSource`, a `StreamSource`, a `TransportNode`, or your code.
+  - `push` lines are items handed to the graph from outside its thread: a `MediaSource`, a `StreamSource`, a `TransportNode`, or your code. `push End (from the graph)` is `graph.end()` or `close()`.
+  - `publish Begin (by the graph)` and `publish End (by the graph)` start and end the stream.
   - `publish … (by queue)` is when the graph takes a pushed item off its queue.
   - `publish … (by <node>)` is a node publishing while it handles something.
 - **Order:** handlers run depth first, so a node's `handled` line comes after everything it published (also what it published without awaiting, which is dispatched when it returns). For an `async def` handler the time is until it finished, awaits included.

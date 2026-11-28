@@ -1,4 +1,4 @@
-"""Records a camera (or a video file) with ffmpeg and pushes it into a graph in chunks."""
+"""Records a camera (or a media file) with ffmpeg and pushes it into a graph in chunks."""
 
 import logging
 import os
@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 
-from ..data import REALTIME, InputVideoSegment
+from ..data import REALTIME, MediaSegment
 from ..graph import Node
 
 log = logging.getLogger(__name__)
@@ -33,14 +33,16 @@ def camera_input(device=None, platform=None):
     raise ValueError("no default camera input for %s: pass input_args" % platform)
 
 
-class CameraSource(Node):
+class MediaSource(Node):
     """A node that records the default camera (or `device`, or a video file as `source`) in
-    chunks of `chunk_s` seconds and pushes each one into the graph as an InputVideoSegment
+    chunks of `chunk_s` seconds and pushes each one into the graph as a MediaSegment
     (mode REALTIME) as soon as it's complete. Each chunk is a standalone MP4 (H.264, no audio)
     that starts with a keyframe, in a temporary directory.
 
     Call `start()` once the graph is built, and `stop()` to end the recording (the last, shorter
     chunk is pushed too). A file source ends by itself: `finished` is set, `wait()` returns.
+    graph.close() calls `close()`, which stops ffmpeg if needed and removes the temporary folder.
+    The default chunk is 4 s.
     `realtime` (default True) reads a file at its own speed, as if it came from a camera.
 
     `fps` and `max_width` limit what is encoded; `input_args` replaces the camera input (any
@@ -86,7 +88,7 @@ class CameraSource(Node):
 
     def start(self):
         if not hasattr(self, "graph"):
-            raise RuntimeError("add the CameraSource to a Graph before starting it")
+            raise RuntimeError("add the MediaSource to a Graph before starting it")
         if self._proc is not None:
             raise RuntimeError("already started")
         self.dir = tempfile.mkdtemp(prefix=self.name + "-", dir=self.workdir)
@@ -131,7 +133,7 @@ class CameraSource(Node):
         for line in lines[done:]:
             name, start, end = line.rsplit(",", 2)
             path = os.path.join(self.dir, name)
-            seg = InputVideoSegment(self.chunks, REALTIME, round(float(start), 3), round(float(end), 3), path=path,
+            seg = MediaSegment(self.chunks, REALTIME, round(float(start), 3), round(float(end), 3), path=path,
                                     closed_at=self.clock())
             self.chunks += 1
             self.graph.push(seg, source=self)
@@ -166,7 +168,13 @@ class CameraSource(Node):
                 self._proc.terminate()
         self.finished.wait(timeout)
 
-    def cleanup(self):
-        """Removes the chunks still on disk."""
+    def close(self):
+        """Stops ffmpeg if it's still running and removes the chunks still on disk (its temporary
+        folder). Called by graph.close()."""
+        if self._proc is not None and self._proc.poll() is None:
+            self.stop(timeout=5.0)
+            if self._proc.poll() is None:
+                self._proc.kill()
+                self._proc.wait()
         if self.dir:
             shutil.rmtree(self.dir, ignore_errors=True)

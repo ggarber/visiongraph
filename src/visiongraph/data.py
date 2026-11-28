@@ -1,5 +1,5 @@
-"""The data objects nodes pass to each other. Plain dataclasses: apps can define their own types
-and publish them the same way."""
+"""The events nodes pass to each other: dataclasses that inherit from Event. Apps define their own
+types the same way (a dataclass subclass of Event) and publish them like the built-in ones."""
 
 import asyncio
 import math
@@ -17,7 +17,20 @@ def fmt_time(s):
 
 
 @dataclass(eq=False)
-class InputVideoSegment:
+class Event:
+    """The base of everything that travels through a graph. The graph only accepts Events.
+
+    `source` is who published it, for debugging and to avoid loops: the Node that published it
+    (Node.publish), the object that pushed it (`graph.push(event, source=...)`: e.g. a
+    StreamSource, or the TransportNode that received it from a peer), the Graph for what the graph
+    publishes itself (Begin, End, Error), or None when the app pushed it without saying. It is set
+    once, by the first publish or push, keyword-only, and kept out of repr, equality and the
+    transport codec. A node never receives the events it published itself."""
+    source: Any = field(default=None, kw_only=True, repr=False, compare=False)
+
+
+@dataclass(eq=False)
+class MediaSegment(Event):
     """A piece of the input video, analysed on its own.
 
     `path` is a standalone video file of just this segment (`cut=False`), or the whole video,
@@ -51,7 +64,7 @@ class InputVideoSegment:
         Each decode (once per set of options) records `queued_s` (from `closed_at` to its start)
         and `decode_s` in `timings`, and sets `end_s` if it wasn't known. The clip lives as long
         as the segment does. The segment's file is left in place: whoever created it removes it
-        (StreamSource.cleanup(), CameraSource.cleanup(), a TransportNode's close())."""
+        and graph.close() releases it (StreamSource, MediaSource, TransportNode)."""
         key = (fps, max_count, max_px)
         cached = self._decoded.get(key)
         if isinstance(cached, VideoClip):
@@ -66,7 +79,7 @@ class InputVideoSegment:
         return clip
 
     async def _decode(self, key):
-        from .video import frames  # video imports this module
+        from .media import frames  # video imports this module
 
         fps, max_count, max_px = key
         opts = {"fps": fps, "max_count": max_count, "max_px": max_px}
@@ -85,28 +98,34 @@ class InputVideoSegment:
 
 
 @dataclass(eq=False)
-class ReleasedSegment:
+class ReleasedSegment(Event):
     """A segment a RingBuffer let through: the ones it had stored when something was detected
     (`segment.mode` BATCH), then the live ones (REALTIME) until nothing is detected for a while.
     It's its own type so a TransportNode can send just these and not every captured segment;
-    the peer receives a plain InputVideoSegment."""
-    segment: InputVideoSegment
+    the peer receives a plain MediaSegment."""
+    segment: MediaSegment
 
 
 @dataclass(eq=False)
-class VideoClip:
+class VideoClip(Event):
     """A segment decoded into evenly spaced frames."""
     frames: list                        # PIL RGB images
     times: list                         # seconds from the start of the clip, one per frame
     duration_s: float
     fps: float                          # rate the frames were sampled at
-    segment: Optional[InputVideoSegment] = None
+    segment: Optional[MediaSegment] = None
 
 
 @dataclass(eq=False)
-class Detection:
+class DetectionResult(Event):
     """What a detector found in a clip. `label_probabilities` has P(label) for every label it was
-    asked about; `targets` are the labels that count; `detected` is P(any target) >= threshold."""
+    asked about; `targets` are the labels that count; `detected` is P(any target) >= threshold.
+
+    `segment` is the MediaSegment it was detected in, and `clip` the frames it looked at
+    (`clip.segment` is the same segment). A detector may leave them out: the detection nodes always
+    set them to the segment they decoded before publishing, so every published DetectionResult has its
+    segment. Received over a transport, `segment` is rebuilt from its metadata (index, mode, start,
+    end, timings), without the media, and `clip` is None."""
     detected: bool
     probability: float
     label_probabilities: dict
@@ -114,7 +133,7 @@ class Detection:
     answers: dict                       # the detector's raw output
     duration_s: float
     frame_times_s: list = field(default_factory=list)
-    segment: Optional[InputVideoSegment] = None
+    segment: MediaSegment = None        # always set once published (see above)
     clip: Optional[VideoClip] = None
 
     def to_dict(self):
@@ -145,29 +164,31 @@ class Detection:
 
 
 @dataclass(eq=False)
-class VisionResult:
-    """A vision model's description of a segment."""
+class VisionResult(Event):
+    """A model's description of a segment. `segment` is the MediaSegment described: the same object
+    as `detection.segment`. The VisionNode always sets both. Over a transport, `segment` is
+    rebuilt from its metadata, without the media."""
     text: str
-    segment: Optional[InputVideoSegment] = None
-    detection: Optional[Detection] = None
+    segment: MediaSegment = None        # always set once published
+    detection: Optional[DetectionResult] = None
 
 
 @dataclass(eq=False)
-class ContextUpdate:
-    """The LLM node's context line for a segment (published again when the line changes)."""
+class ContextUpdate(Event):
+    """The AgentNode's context line for a segment (published again when the line changes)."""
     line: str
-    segment: Optional[InputVideoSegment] = None
+    segment: Optional[MediaSegment] = None
 
 
 @dataclass(eq=False)
-class ToolRequest:
+class ToolRequest(Event):
     call_id: str
     name: str
     arguments: dict
 
 
 @dataclass(eq=False)
-class ToolResponse:
+class ToolResponse(Event):
     call_id: str
     name: str
     arguments: dict
@@ -175,26 +196,38 @@ class ToolResponse:
 
 
 @dataclass(eq=False)
-class Response:
-    """The LLM node's answer once the stream ended: its final text and the tools it called."""
+class AgentResult(Event):
+    """The AgentNode's answer once the stream ended: its final text and the tools it called."""
     text: str
     tool_calls: list                    # [{name, arguments, result}]
     stats: dict = field(default_factory=dict)   # llm_s, tokens (per turn), tools_s
 
 
 @dataclass(eq=False)
-class EndOfStream:
-    """No more input. Pushed by Graph.close()."""
+class Begin(Event):
+    """The stream starts. Published by the Graph only, once, before anything else (nodes can set
+    up per stream). `graph` is the graph's name; `started_at` the wall-clock time (time.time())."""
+    graph: str = ""
+    started_at: float = 0.0
 
 
 @dataclass(eq=False)
-class Error:
+class End(Event):
+    """No more input. Published by the Graph only, once, from graph.end() (or graph.close() if the
+    stream wasn't ended), after every item queued before it: the AgentNode answers, buffers
+    release, nodes finish. A TransportNode can send it to the peer (`send=[..., End]`), where it
+    sets `link.ended` instead of being published. `graph` is the name of the graph that ended."""
+    graph: str = ""
+
+
+@dataclass(eq=False)
+class Error(Event):
     """A node's handler raised. `data` is what it was handling, `segment` the segment it was
-    about (None for errors not tied to one, such as the LLM node's answer)."""
+    about (None for errors not tied to one, such as the AgentNode's answer)."""
     node: str
     data: Any
     exception: BaseException
-    segment: Optional[InputVideoSegment] = None
+    segment: Optional[MediaSegment] = None
 
     @property
     def message(self):

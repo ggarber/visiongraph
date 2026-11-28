@@ -1,8 +1,8 @@
-"""Tools an LLM can call, and the set of them a step offers.
+"""Tools a model can call, and the set of them a node offers.
 
-A Toolset can be given to a step (e.g. LLMNode) when it is built, and changed at any time after:
-add, remove or update tools from any thread, including from inside a tool while the step's tool
-loop is running. The LLMNode reads the set at every turn of its loop, so a change shows up on the
+A Toolset can be given to a node (e.g. AgentNode) when it is built, and changed at any time after:
+add, remove or update tools from any thread, including from inside a tool while the node's tool
+loop is running. The AgentNode reads the set at every turn of its loop, so a change shows up on the
 model's next turn.
 """
 
@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class Tool:
-    """A function the LLM can call. `parameters` is a JSON Schema; `fn(arguments: dict)` returns
+    """A function the model can call. `parameters` is a JSON Schema; `fn(arguments: dict)` returns
     something JSON-serializable."""
     name: str
     description: str

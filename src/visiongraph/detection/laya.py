@@ -11,9 +11,9 @@ which would answer "is a person visible?" from audio instead of pixels. The ques
 import logging
 import time
 
-from ..data import Detection
+from ..data import DetectionResult
 from ..device import pick_device
-from ..video.frames import pick
+from ..media.frames import pick
 from .base import Detector
 
 log = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ class LayaDetector(Detector):
         answers = self.agent.predict(image=sheet, questions={QUESTION: question})["answers"]
         probs = {k: round(float(v), 4) for k, v in answers[QUESTION]["probabilities"].items()}
         p = sum(probs.get(label, 0.0) for label in query.targets)
-        result = Detection(
+        result = DetectionResult(
             detected=p >= query.threshold,
             probability=round(p, 4),
             label_probabilities=probs,
@@ -51,6 +51,7 @@ class LayaDetector(Detector):
             answers=answers,
             duration_s=clip.duration_s,
             frame_times_s=times,
+            segment=clip.segment,
         )
-        log.info("Detection: %s (%.2fs)", result.summary(), time.monotonic() - started)
+        log.info("DetectionResult: %s (%.2fs)", result.summary(), time.monotonic() - started)
         return result

@@ -8,7 +8,7 @@ the people in each chunk. The video goes too: the 8 s before someone appears, th
 
 import argparse
 
-from visiongraph import Detection
+from visiongraph import DetectionResult
 from visiongraph.client import Client
 
 
@@ -19,9 +19,9 @@ def main():
     p.add_argument("--fast", action="store_true", help="read --source as fast as possible")
     p.add_argument("--duration", type=float, help="seconds to record (default: until Ctrl-C)")
     args = p.parse_args()
-    # send=[Detection]: every chunk's detection goes to the server, also while nothing is released,
+    # send=[DetectionResult]: every chunk's detection goes to the server, also while nothing is released,
     # so the server sees the empty chunks too. idle_s=None: once someone appears, keep sending.
-    client = Client(args.url, objects=["person"], send=[Detection], idle_s=None, source=args.source,
+    client = Client(args.url, objects=["person"], send=[DetectionResult], idle_s=None, source=args.source,
                     realtime=not args.fast)
     response = client.run(args.duration)
     print("answer:", response.text if response else "(none)")

@@ -2,12 +2,12 @@
 
 import unittest
 
-from visiongraph import InputVideoSegment
-from visiongraph.llm import Context
+from visiongraph import MediaSegment
+from visiongraph.agent import Context
 
 
 def seg(i, length=10.0):
-    return InputVideoSegment(i, "batch", i * length, (i + 1) * length)
+    return MediaSegment(i, "batch", i * length, (i + 1) * length)
 
 
 class ContextTest(unittest.TestCase):

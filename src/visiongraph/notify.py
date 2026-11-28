@@ -2,7 +2,7 @@
 
 Throttling is the same for every channel: at most `max_per_video` notifications, and each must
 differ from those already sent (by `similarity`, 0-1 on the normalized text, below `max_similarity`).
-A throttled notification reaches no channel; `send` says why, so an LLM can read it.
+A throttled notification reaches no channel; `send` says why, so a model can read it.
 """
 
 import difflib

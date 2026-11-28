@@ -1,16 +1,17 @@
 import logging
 import time
 
-from ..data import Detection, VisionResult, fmt_time
+from ..data import DetectionResult, VisionResult, fmt_time
 from ..graph import Node
-from ..video.frames import pick
+from ..media.frames import pick
 
 log = logging.getLogger(__name__)
 
 
 class VisionNode(Node):
-    """Detection -> VisionResult: a vision model describes the clip. With `only_detected` (the
-    default) it only runs when the detector found something.
+    """DetectionResult -> VisionResult: a Model (visiongraph.models) describes the clip, through
+    `model.describe`. With `only_detected` (the default) it only runs when the detector found
+    something. The VisionResult's `segment` is the DetectionResult's (the same object).
 
     The prompt is `prompt_template` formatted with {segment} (`segment_template` filled with the
     segment's {start}, {end} and {mode_hint} from `mode_hints`), {detection_summary} and
@@ -31,32 +32,34 @@ class VisionNode(Node):
         self.only_detected = only_detected
 
     def setup(self):
-        self.subscribe(Detection, self.on_detection)
+        self.subscribe(DetectionResult, self.on_detection)
 
     async def on_detection(self, detection):
         if self.only_detected and not detection.detected:
             return
-        clip, seg = detection.clip, detection.segment
+        clip = detection.clip
+        if clip is None:
+            raise ValueError("VisionNode needs the DetectionResult's clip (the frames a DetectionNode decoded)")
+        seg = detection.segment or clip.segment
+        if seg is None:
+            raise ValueError("VisionNode needs the DetectionResult's segment")
+        detection.segment = seg
         started = time.monotonic()
         frames, _ = pick(clip, self.max_frames)
         frames = [f.copy() for f in frames]
         for f in frames:
             f.thumbnail((self.max_px, self.max_px))
         fps = len(frames) / clip.duration_s if clip.duration_s > 0 else 1.0
-        segment, max_new = "", self.max_new_tokens
-        if seg is not None:
-            end = seg.end_s if seg.end_s is not None else seg.start_s + clip.duration_s
-            segment = self.segment_template.format(start=fmt_time(seg.start_s), end=fmt_time(end),
-                                                   mode_hint=self.mode_hints.get(seg.mode, seg.mode))
-            if isinstance(max_new, dict):
-                max_new = max_new[seg.mode]
-        elif isinstance(max_new, dict):
-            max_new = max(max_new.values())
+        max_new = self.max_new_tokens
+        end = seg.end_s if seg.end_s is not None else seg.start_s + clip.duration_s
+        segment = self.segment_template.format(start=fmt_time(seg.start_s), end=fmt_time(end),
+                                               mode_hint=self.mode_hints.get(seg.mode, seg.mode))
+        if isinstance(max_new, dict):
+            max_new = max_new.get(seg.mode, max(max_new.values()))
         prompt = self.prompt_template.format(segment=segment, detection_summary=detection.summary(),
                                              instructions=self.instructions)
         text, stats = self.model.describe(frames, fps, self.system_prompt, prompt, max_new_tokens=max_new)
-        if seg is not None:
-            seg.timings["vision_s"] = round(time.monotonic() - started, 2)
-            seg.timings["vision_tokens"] = stats
+        seg.timings["vision_s"] = round(time.monotonic() - started, 2)
+        seg.timings["vision_tokens"] = stats
         log.info("Description (%.2fs, %d frames): %s", time.monotonic() - started, len(frames), text[:200])
         await self.publish(VisionResult(text, seg, detection))

@@ -1,4 +1,4 @@
-"""CameraSource (on a file), RingBuffer, ObjectDetectionNode and the default Client, against an
+"""MediaSource (on a file), RingBuffer, ObjectDetectionNode and the default Client, against an
 in-memory server. No camera or model needed; the video tests need ffmpeg."""
 
 import os
@@ -8,11 +8,11 @@ import tempfile
 import threading
 import unittest
 
-from visiongraph import (BATCH, REALTIME, Detection, EndOfStream, Graph, InputVideoSegment, ReleasedSegment, Response)
+from visiongraph import (BATCH, REALTIME, DetectionResult, Graph, MediaSegment, ReleasedSegment, AgentResult)
 from visiongraph.client import Client
 from visiongraph.detection import Detector, ObjectDetectionNode
 from visiongraph.transport import TransportNode, codec, memory_pair
-from visiongraph.video import CameraSource, RingBuffer, camera_input
+from visiongraph.media import MediaSource, RingBuffer, camera_input
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 
@@ -30,7 +30,7 @@ class IndexDetector(Detector):
 
     def detect(self, clip, query):
         p = 0.9 if clip.segment.index in self.hits else 0.1
-        return Detection(p >= query.threshold, p, {query.targets[0]: p, "nothing": 1 - p}, list(query.targets), {},
+        return DetectionResult(p >= query.threshold, p, {query.targets[0]: p, "nothing": 1 - p}, list(query.targets), {},
                          clip.duration_s)
 
 
@@ -50,7 +50,7 @@ class CameraInputTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "needs ffmpeg")
-class CameraSourceTest(unittest.TestCase):
+class MediaSourceTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.video = os.path.join(self.dir, "in.mp4")
@@ -60,14 +60,14 @@ class CameraSourceTest(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def test_file_in_chunks(self):
-        camera = CameraSource(source=self.video, chunk_s=2, realtime=False, workdir=self.dir)
+        camera = MediaSource(source=self.video, chunk_s=2, realtime=False, workdir=self.dir)
         graph = Graph([camera])
-        segments = collect(graph, InputVideoSegment)
+        segments = collect(graph, MediaSegment)
         with self.assertRaises(RuntimeError):
-            CameraSource().start()           # not in a graph
+            MediaSource().start()           # not in a graph
         camera.start()
         self.assertTrue(camera.wait(30))
-        graph.close()
+        graph.end()
         self.assertEqual(len(segments), 5)   # 2+2+2+2+1 s
         self.assertEqual([s.index for s in segments], [0, 1, 2, 3, 4])
         self.assertEqual({s.mode for s in segments}, {REALTIME})
@@ -75,25 +75,35 @@ class CameraSourceTest(unittest.TestCase):
         self.assertAlmostEqual(segments[1].start_s, 2.0, places=1)
         self.assertAlmostEqual(segments[-1].end_s, 9.0, places=0)
         self.assertTrue(all(os.path.getsize(s.path) > 0 for s in segments))
-        camera.cleanup()
+        graph.close()                        # releases the camera: its folder is removed
         self.assertFalse(os.path.exists(camera.dir))
 
     def test_stop_pushes_the_last_chunk(self):
-        camera = CameraSource(input_args=["-re", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10"], chunk_s=1,
+        camera = MediaSource(input_args=["-re", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10"], chunk_s=1,
                               workdir=self.dir)
         graph = Graph([camera])
-        segments = collect(graph, InputVideoSegment)
+        segments = collect(graph, MediaSegment)
         camera.start()
         threading.Event().wait(2.5)
         camera.stop()
         graph.close()
         self.assertGreaterEqual(len(segments), 2)
         self.assertTrue(camera.finished.is_set())
-        camera.cleanup()
+        self.assertFalse(os.path.exists(camera.dir))
+
+    def test_close_stops_a_running_camera(self):
+        camera = MediaSource(input_args=["-re", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10"], chunk_s=1,
+                              workdir=self.dir)
+        graph = Graph([camera])
+        camera.start()
+        threading.Event().wait(1.5)
+        graph.close()                        # without stop(): close() stops ffmpeg
+        self.assertIsNotNone(camera._proc.poll())
+        self.assertFalse(os.path.exists(camera.dir))
 
 
 def seg(i, path=""):
-    return InputVideoSegment(i, REALTIME, i * 4.0, i * 4.0 + 4, path=path)
+    return MediaSegment(i, REALTIME, i * 4.0, i * 4.0 + 4, path=path)
 
 
 class RingBufferTest(unittest.TestCase):
@@ -103,8 +113,8 @@ class RingBufferTest(unittest.TestCase):
 
         class FakeDetection(Node):
             def setup(self):
-                self.subscribe(InputVideoSegment, lambda s: self.publish(
-                    Detection(s.index in hits, 0.9 if s.index in hits else 0.1, {"x": 0.9 if s.index in hits else 0.1}, ["x"],
+                self.subscribe(MediaSegment, lambda s: self.publish(
+                    DetectionResult(s.index in hits, 0.9 if s.index in hits else 0.1, {"x": 0.9 if s.index in hits else 0.1}, ["x"],
                               {}, 4.0, segment=s)))
 
         ring = RingBuffer(**options)
@@ -135,8 +145,7 @@ class RingBufferTest(unittest.TestCase):
             released = collect(graph, ReleasedSegment)
             for i, p in enumerate(paths):
                 graph.push(seg(i, p))
-            graph.push(EndOfStream())
-            graph.close()
+            graph.close()                        # End, then the ring removes what it holds
             self.assertEqual(released, [])
             self.assertEqual(os.listdir(d), [])     # dropped ones as they fell out, the rest at the end
         finally:
@@ -147,10 +156,12 @@ class RingBufferTest(unittest.TestCase):
         self.assertEqual(out, [(0, REALTIME), (1, REALTIME), (2, REALTIME)])
 
     def test_released_segment_travels_as_a_segment(self):
-        message = codec.encode(ReleasedSegment(InputVideoSegment(4, BATCH, 16.0, 20.0)))
-        self.assertEqual(message["type"], "InputVideoSegment")
-        got = codec.decode(message, codec.DecodeContext())
-        self.assertIsInstance(got, InputVideoSegment)
+        message = codec.encode(ReleasedSegment(MediaSegment(4, BATCH, 16.0, 20.0)))
+        self.assertEqual(message["type"], "MediaSegment")
+        ctx = codec.DecodeContext()
+        got = codec.decode(message, ctx)
+        ctx.cleanup()
+        self.assertIsInstance(got, MediaSegment)
         self.assertEqual((got.index, got.mode), (4, BATCH))
 
 
@@ -164,8 +175,8 @@ class ObjectDetectionTest(unittest.TestCase):
             node = ObjectDetectionNode("person, dog", IndexDetector({0}))
             self.assertEqual(node.objects, ["person", "dog"])
             graph = Graph([node])
-            out = collect(graph, Detection)
-            graph.push(InputVideoSegment(0, REALTIME, 0.0, 4.0, path=video))
+            out = collect(graph, DetectionResult)
+            graph.push(MediaSegment(0, REALTIME, 0.0, 4.0, path=video))
             graph.close()
             self.assertTrue(out[0].detected)
             self.assertGreater(len(out[0].clip.frames), 0)
@@ -182,17 +193,17 @@ class ClientTest(unittest.TestCase):
             video = os.path.join(d, "in.mp4")
             make_video(video, 12)
             client_end, server_end = memory_pair()
-            server_link = TransportNode(server_end, server=True, send=[Response])
+            server_link = TransportNode(server_end, server=True, send=[AgentResult])
             server = Graph([server_link], name="server")
-            got = collect(server, InputVideoSegment)
+            got = collect(server, MediaSegment)
             sizes = []
-            server.subscribe(InputVideoSegment, lambda s: sizes.append(os.path.getsize(s.path)))
+            server.subscribe(MediaSegment, lambda s: sizes.append(os.path.getsize(s.path)))
             received = []
             # 2 s chunks: 0..5; person in #3 -> 1, 2 (buffer 4 s) as batch, 3.. live until 2 s idle.
             client = Client(client_end, objects=["person"], detector=IndexDetector({3}), source=video, chunk_s=2,
                             buffer_s=4, idle_s=2, realtime=False, on_receive=received.append, workdir=d)
-            done = threading.Thread(target=lambda: (server_link.ended.wait(30), server.push(Response("ok", [])),
-                                                    server.close(), server_link.close()))
+            done = threading.Thread(target=lambda: (server_link.ended.wait(30), server.push(AgentResult("ok", [])),
+                                                    server.close()))   # sends the AgentResult, then disconnects
             done.start()
             response = client.run(response_timeout=30)
             done.join()
@@ -200,8 +211,9 @@ class ClientTest(unittest.TestCase):
                              [(1, BATCH), (2, BATCH), (3, REALTIME), (4, REALTIME)])
             self.assertTrue(all(n > 0 for n in sizes))   # the media came along
             self.assertEqual(response.text, "ok")
-            self.assertTrue(any(isinstance(i, Response) for i in received))
-            server_link._ctx.cleanup()
+            self.assertTrue(any(isinstance(i, AgentResult) for i in received))
+            self.assertFalse(os.path.exists(server_link._ctx.dir))   # the server's received media is gone
+            self.assertFalse(os.path.exists(client.camera.dir))      # and the client's chunks
         finally:
             shutil.rmtree(d, ignore_errors=True)
 

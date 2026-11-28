@@ -1,9 +1,8 @@
 import logging
 import queue
 import threading
-import weakref
 
-from ..data import EndOfStream
+from ..data import Begin, End
 from ..graph import Node
 from . import codec
 from .transports import Transport, open_transport
@@ -18,13 +17,18 @@ class TransportNode(Node):
     instead of connecting to it.
 
     - Data of the types in `send` that is published in this graph is sent to the peer.
-    - Data the peer sends is pushed into this graph, so local nodes handle it like their own. It
-      is never sent back, so both sides can forward the same types without echoing.
-    - `EndOfStream` is special: the peer's is not pushed (it would end this graph's stream twice).
-      It sets `ended`; the side that receives it closes its graph when it wants (graph.close()
-      then publishes its own EndOfStream, e.g. so an LLMNode answers).
+    - Data the peer sends is pushed into this graph, so local nodes handle it like their own, with
+      `source` set to this node. It is never sent back (a node never receives its own events), so
+      both sides can forward the same types without echoing.
+    - `End` is special: the peer's is not pushed (each graph publishes its own). It sets `ended`;
+      the side that receives it ends or closes its graph when it wants (graph.end() / close()
+      then publishes this graph's End, e.g. so an AgentNode answers). `Begin` is never sent.
     - `wait(Type, timeout)` returns the first item of that type received from the peer, even
-      after this graph has closed (e.g. the server's Response, on the client).
+      after this graph has closed (e.g. the server's AgentResult, on the client).
+    - `close()` (called by graph.close()) sends what is still queued, then disconnects and removes
+      the received media files. So a client ends its graph (graph.end()), waits for the server's
+      answer (wait(AgentResult)), and only then closes it; a server waits for `ended`, then closes
+      its graph: its answer is published and sent before the link closes.
 
     `on_receive(item)` is called with everything received, on the transport's thread, before it is
     pushed (e.g. to print the server's answers on a client).
@@ -38,12 +42,13 @@ class TransportNode(Node):
         self.server = server
         self.send_types = tuple(send)
         for t in self.send_types:
+            if t is Begin:
+                raise TypeError("Begin can't be sent: every graph publishes its own")
             if not codec.can_send(t):
                 raise TypeError("%s can't be sent: register a codec with visiongraph.transport.register" % t.__name__)
         self.name = name or ("TransportNode(server)" if server else "TransportNode")
-        self.ended = threading.Event()   # the peer's EndOfStream arrived
+        self.ended = threading.Event()   # the peer's End arrived
         self.closed = threading.Event()  # the peer is gone
-        self._received_ids = weakref.WeakSet()
         self._received = []
         self._cond = threading.Condition()
         self._ctx = codec.DecodeContext(workdir)
@@ -56,17 +61,16 @@ class TransportNode(Node):
 
     # -- this graph -> peer ------------------------------------------------------
     def _forward(self, item):
-        if item in self._received_ids:
-            return  # came from the peer
+        # What the peer sent was pushed with source=self, and a node never receives its own events,
+        # so it isn't sent back. The check covers events re-published by hand.
+        if item.source is self:
+            return
         self.transport.send(codec.encode(item))
 
     # -- peer -> this graph --------------------------------------------------------
     def _on_message(self, message):
         item = codec.decode(message, self._ctx)
-        try:
-            self._received_ids.add(item)
-        except TypeError:
-            pass
+        item.source = self   # `source` never travels: here it is this node
         with self._cond:
             self._received.append(item)
             self._cond.notify_all()
@@ -75,7 +79,7 @@ class TransportNode(Node):
                 self.on_receive(item)
             except Exception:
                 log.exception("on_receive failed")
-        if isinstance(item, EndOfStream):
+        if isinstance(item, End):
             self.ended.set()
             return
         self.graph.push(item, source=self)
@@ -104,6 +108,10 @@ class TransportNode(Node):
         return self.transport.wait_connected(timeout)
 
     def close(self):
-        """Sends what is still queued, then disconnects and removes received media files."""
+        """Sends what is still queued, then disconnects and removes received media files. Called
+        by graph.close(); calling it again does nothing."""
+        if getattr(self, "_closed_once", False):
+            return
+        self._closed_once = True
         self.transport.close()
         self._ctx.cleanup()

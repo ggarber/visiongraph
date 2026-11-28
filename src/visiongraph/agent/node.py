@@ -1,10 +1,10 @@
-"""The LLM node: keeps the context of the video and answers once it ends, calling tools."""
+"""The AgentNode: keeps the context of the stream and answers once it ends, calling tools."""
 
 import json
 import logging
 import time
 
-from ..data import (ContextUpdate, Detection, EndOfStream, Error, Response, ToolRequest, ToolResponse,
+from ..data import (ContextUpdate, DetectionResult, End, Error, AgentResult, ToolRequest, ToolResponse,
                     VisionResult)
 from ..graph import Node
 from .context import Context
@@ -26,13 +26,13 @@ def error_text(error):
     return "could not decode this segment" if isinstance(error.exception, ValueError) else "analysis failed"
 
 
-class LLMNode(Node):
+class AgentNode(Node):
     """Adds one context line per segment: the detection, then (replacing it) the detection plus
     the vision result, or what went wrong (`error_text`). Publishes ContextUpdate for each.
 
-    On EndOfStream it runs the tool loop once: the system prompt, then `prompt_template` with
+    On End it runs the tool loop once: the system prompt, then `prompt_template` with
     {context}; each tool call is published as ToolRequest and ToolResponse (awaited, so
-    subscribers see each one as it happens), and the final answer as Response. The handlers and
+    subscribers see each one as it happens), and the final answer as AgentResult. The handlers and
     `respond()` are coroutines; the model and the tools are called synchronously. With `require_detection` (the default) it only answers when some segment had a
     detection.
 
@@ -52,9 +52,9 @@ class LLMNode(Node):
     Together with `context.history()` (every context line, also those compacted since) it is the
     whole session as the planner saw it."""
 
-    def __init__(self, llm, system_prompt, prompt_template="{context}", toolset=None, context=None,
+    def __init__(self, model, system_prompt, prompt_template="{context}", toolset=None, context=None,
                  max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, error_text=error_text):
-        self.llm = llm
+        self.model = model
         self.system_prompt = system_prompt
         self.prompt_template = prompt_template
         self.tools = Toolset.of(toolset)
@@ -68,10 +68,10 @@ class LLMNode(Node):
         self.transcript = None
 
     def setup(self):
-        self.subscribe(Detection, self.on_detection)
+        self.subscribe(DetectionResult, self.on_detection)
         self.subscribe(VisionResult, self.on_vision)
         self.subscribe(Error, self.on_error)
-        self.subscribe(EndOfStream, self.on_end)
+        self.subscribe(End, self.on_end)
 
     async def _line(self, segment, text, kind):
         if segment is not None:
@@ -99,7 +99,7 @@ class LLMNode(Node):
 
     async def respond(self):
         """The tool loop (a coroutine, run on the graph's loop): each ToolRequest and ToolResponse
-        is dispatched as it happens; returns the Response."""
+        is dispatched as it happens; returns the AgentResult."""
         started = time.monotonic()
         messages = [{"role": "system", "content": self.system_prompt},
                     {"role": "user", "content": self.prompt_template.format(context=self.context.text())}]
@@ -111,7 +111,7 @@ class LLMNode(Node):
         transcript = self.transcript = [dict(m) for m in messages]
         for turn in range(self.max_turns):
             schemas = self.tools.schemas()  # every turn: the set may have changed since the last one
-            content, tool_calls, stats = self.llm.chat(messages, tools=schemas, max_new_tokens=self.max_new_tokens,
+            content, tool_calls, stats = self.model.chat(messages, tools=schemas, max_new_tokens=self.max_new_tokens,
                                                        thinking=self.thinking)
             llm_s += stats["s"]
             tokens.append(stats)
@@ -149,5 +149,5 @@ class LLMNode(Node):
 
         summary = _clean(summary) or (
             "Called %s." % ", ".join(c["name"] for c in calls) if calls else "No action.")
-        log.info("Response (%.2fs): %s | tools=%s", time.monotonic() - started, summary, [c["name"] for c in calls])
-        return Response(summary, calls, {"llm_s": round(llm_s, 2), "tokens": tokens, "tools_s": round(tool_s, 2)})
+        log.info("AgentResult (%.2fs): %s | tools=%s", time.monotonic() - started, summary, [c["name"] for c in calls])
+        return AgentResult(summary, calls, {"llm_s": round(llm_s, 2), "tokens": tokens, "tools_s": round(tool_s, 2)})

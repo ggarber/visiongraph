@@ -19,7 +19,7 @@ def main():
     p.add_argument("--source", help="a video file instead of the camera")
     p.add_argument("--duration", type=float, help="seconds to record (default: until Ctrl-C)")
     args = p.parse_args()
-    client = Client(args.url, objects=["person"], chunk_s=4.0, buffer_s=8.0, idle_s=15.0, source=args.source)
+    client = Client(args.url, objects=["person"], source=args.source)   # 4 s chunks, 8 s buffer, 15 s idle
     response = client.run(args.duration)    # prints the server's context lines and tool calls as they come
     print("answer:", response.text if response else "(none)")
 
