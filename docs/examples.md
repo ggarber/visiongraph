@@ -12,11 +12,44 @@ The client runs until Ctrl-C, `--duration S`, or the end of its `--source` file.
 
 | example | client | server |
 |---|---|---|
+| `basic_agent` | sends every chunk | the four parts of an agent: transport in, detection (YOLO), vision and the agent (Qwen or OpenAI) |
 | `print_detections` | sends every chunk | its own detector and node, no model |
 | `alert_on_person` | the [default client](client.md): YOLO, then the video around each person | Laya + Qwen (or OpenAI): detect, describe, alert |
 | `distributed` | detects, and sends only the detections | plans with the detections in its context |
 | `occupancy` | the default client, also sending its YOLO detections (with boxes) | counts people per chunk, alerts over a limit, totals at the end; no model |
 | `dynamic_tools` | sends every chunk | a planner whose tools change while it runs (`arm` adds `sound_alarm`) |
+
+## basic_agent
+
+The four parts of a VisionGraph agent, in their simplest form:
+
+```
+TransportNode (input) ─► DetectionNode ─► AgentNode ◄─ VisionNode
+ the client's segments    YOLO: --objects    timeline,     describes the windows
+                                             answers at End where something was found
+```
+
+- **Input:** the client sends every 4 s chunk over a WebSocket, and the server's `TransportNode` pushes each one into the graph as a `MediaSegment`.
+- **Detection:** `DetectionNode` decodes each segment once and asks the detector about `--objects` (default `person`). The detector is `YoloDetector` by default: OpenCV, no GPU. `--detector laya` and `--detector openai` swap in the others.
+- **Vision:** `VisionNode` describes the windows where something was found.
+- **Agent:** `AgentNode` keeps one line per window in its timeline, and when the client stops it answers with a summary. It has no tools.
+- **Model:** one model serves vision and the agent: `HostedModel` (Qwen3.5-2B in this process) or `--model openai` (`OPENAI_API_KEY`).
+
+```bash
+pip install "visiongraph[ws,yolo,qwen]"
+python examples/basic_agent/server.py                       # listens on ws://0.0.0.0:8765
+python examples/basic_agent/client.py --source video.mp4    # or the default camera
+```
+
+On a hallway clip, with Qwen3.5-2B on a Mac (the perception lines are cut short here):
+
+```
+server   context  <detection start="00:00" end="00:04" mode="realtime">nothing detected (p=0.00)</detection>
+server   context  <detection start="00:04" end="00:08" mode="realtime">person (p=0.67)</detection>
+                  <perception start="00:04" end="00:08" mode="realtime">A person in a light blue shirt…</perception>
+...
+server   answer   A person in a light blue shirt and black pants was first seen … around the 4-second mark, …
+```
 
 ## print_detections
 

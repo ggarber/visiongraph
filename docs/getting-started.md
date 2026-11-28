@@ -137,4 +137,4 @@ DetectionNode(YoloDetector(), query)            # YOLO on the CPU; labels are CO
 - [Memory](memory.md): what the agent keeps across sessions, with a vector store (`ChromaMemory`) or tools of your own.
 - [Models](models.md): `HostedModel`, `OpenAIModel` and credentials.
 - [Input and Output](camera.md): the camera, streams and ring buffers, and the [transport](transport.md) that splits an agent between a camera and a server.
-- [Examples](examples.md): client and server pairs to run.
+- [Examples](examples.md): client and server pairs to run. Start with `basic_agent`: input over a transport, detection, vision and the agent.
