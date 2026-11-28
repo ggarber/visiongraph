@@ -31,34 +31,36 @@ Graph (one dispatch thread, running an asyncio loop):
   Begin          (from the graph, first)
   MediaSegment   -> DetectionNode -> VideoClip (await segment.decode()), then DetectionResult (.clip set)
   DetectionResult      -> AgentNode     (adds the segment's <detection> line) -> ContextUpdate
-  DetectionResult      -> VisionNode    (only if detected; model.describe) -> VisionResult
+  DetectionResult      -> VisionNode    (only if detected, not while busy; model.describe in the background) -> VisionResult (queued)
   VisionResult   -> AgentNode     (adds the <perception> line) -> ContextUpdate
-  End            -> AgentNode     (from graph.end() / close(); tool loop with model.chat) -> ToolRequest, ToolResponse, AgentResult
+  End            -> AgentNode     (from graph.end() / close(), after the background work; tool loop with model.chat) -> ToolRequest, ToolResponse, AgentResult
   close()        -> every node's close(): temporary files removed, connections closed
 ```
 
 - **Nodes subscribe to event types and publish events.** Every event inherits from `Event` and records its `source` (the node that published it); a node never receives its own events. A node doesn't know who consumes what it publishes, so nodes can be added, removed or swapped without touching the others.
-- **One dispatch thread per graph**, running an asyncio event loop. Items pushed from outside (`graph.push`) are queued and handled one at a time, in order. Handlers are plain functions or `async def` coroutines, awaited one after the other. `await self.publish(event)` dispatches to every subscriber right away, depth first, so one segment goes through the whole graph before the next one starts. Handlers never run at the same time, and nodes need no locks.
-- **Lifecycle: `Begin` → items → `End` → `close()`.** The graph publishes `Begin` first and `End` once (`graph.end()`, or `graph.close()`), then `close()` releases every node, in reverse order.
+- **One dispatch thread per graph**, running an asyncio event loop. Items pushed from outside (`graph.push`) are queued and handled one at a time, in order. Handlers are plain functions or `async def` coroutines, awaited one after the other. `await self.publish(event)` dispatches to every subscriber right away, depth first, so one segment goes through the whole graph before the next one starts. Handlers never run at the same time, and nodes need no locks. Slow work a node must not wait for (the `VisionNode`'s description) runs in the background with `node.track(coroutine)`; what it publishes is queued.
+- **Building the graph prepares the models.** `Graph(nodes)` calls every node's `setup()`, then its `prepare()`: detectors, models and memories download and load then (once; constructors load nothing), so the first `Graph(...)` can take a while and logs it. `Graph(nodes, prepare=False)` leaves them to load on first use.
+- **Lifecycle: `Begin` → items → `End` → `close()`.** The graph publishes `Begin` first and `End` once (`graph.end()`, or `graph.close()`), after the background work has finished (so the agent sees the last description), then `close()` releases every node, in reverse order.
 - **Segments decode themselves.** `clip = await segment.decode(fps, max_count, max_px)` runs ffmpeg in a worker thread once per set of options; every node asking for the same options shares that clip.
-- **Subscribers are called in the order the nodes were added.** Put nodes that must see an item first earlier in the list. For example, the `AgentNode` goes before the `VisionNode` that spends seconds describing a segment.
+- **Subscribers are called in the order the nodes were added.** Put nodes that must see an item first earlier in the list. For example, the `AgentNode` goes before the `VisionNode`, so it records each detection before the description starts.
 - **A handler that raises doesn't stop the graph.** An `Error` (node, data, exception, segment) is published instead, and the item's other subscribers still get it.
 
 ## Packages
 
 | package | what |
 |---|---|
-| `graph.py` | `Node`, `Graph` (`push`, `publish`, `end`, `close`, `cancel`) |
+| `graph.py` | `Node`, `Graph` (`push`, `publish`, `track`, `prepare`, `end`, `close`, `cancel`) |
 | `data.py` | `Event` and the built-in events: `Begin`, `MediaSegment`, `ReleasedSegment`, `VideoClip`, `DetectionResult`, `VisionResult`, `ContextUpdate`, `ToolRequest`, `ToolResponse`, `AgentResult`, `End`, `Error` |
 | `media/` | `MediaSource`: records a camera (or a file) with ffmpeg in chunks (4 s by default). `RingBuffer`: keeps the last seconds and releases them, then the live media, around detections. `StreamSource`: cuts a fragmented MP4 into segments while it arrives, or a regular mp4 by time once it's complete. Frame helpers (`extract`, `pick`, `contact_sheet`) |
 | `detection/` | `Detector` interface and `Query` (labels, targets, threshold). `LayaDetector` (local), `YoloDetector` (local, OpenCV, COCO classes), `OpenAIDetector` (OpenAI API, JSON probabilities per label). `DetectionNode` (decodes each segment, publishes the clip and the detection). `ObjectDetectionNode(objects)`: is any of these objects in a segment |
 | `models/` | `Model` interface (`chat`, `generate`, `describe`), shared by the VisionNode and the AgentNode. `HostedModel`: Qwen3.5 with transformers in this process, with its `<tool_call>` parser. `OpenAIModel`: OpenAI chat completions, or any compatible server |
-| `vision/` | `VisionNode(model, system_prompt)`: describes the segments where something was detected. One prompt, the system prompt (what to describe); the user message is built from the clip |
+| `vision/` | `VisionNode(model, system_prompt)`: describes the segments where something was detected, in the background; a segment detected while a description is in progress is skipped, with a warning (`skip_if_busy=False` describes them all). One prompt, the system prompt (what to describe); the user message is built from the clip |
 | `agent/` | `AgentNode(model, system_prompt)`: keeps the context and, at the end, runs the tool loop. One prompt, the system prompt; the user message is the context's timeline. `Context`: tagged lines per window, compacted into a running summary (`llm_summarizer`). `Tool` / `Toolset` |
 | `memory/` | `Memory` interface (`add`, `search`, `clear`) and `ChromaMemory` (Chroma in-process, persistent in a folder): what an `AgentNode` keeps across sessions |
 | `transport/` | `TransportNode`: one graph in two processes, over a WebSocket |
 | `client.py` | `Client` and the `visiongraph-client` command: MediaSource ► RingBuffer ► ObjectDetectionNode ► TransportNode |
 | `notify.py` | `Notifier`: throttles what an agent sends (at most N per video, no near-duplicates) and fans it out to channels (`WebhookChannel`, `CallbackChannel`) |
+| `utils/` | helpers for any node: throttles (`SkipIfBusy`, `MinInterval`, `Throttle`) that decide whether work may start now or is skipped |
 | `device.py` | picks cuda, mps or cpu |
 
 ## Models and credentials

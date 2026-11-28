@@ -53,6 +53,9 @@ def main():
         detector = YoloDetector()
     query = Query(criteria={**{o: o for o in objects}, "nothing": "none of them"}, targets=objects, threshold=0.5)
 
+    # Building the graph prepares the models: the first run downloads them (Qwen3.5-2B is ~4 GB),
+    # later runs only load them. Graph(..., prepare=False) would load them on first use instead.
+    print("loading the models...", flush=True)
     graph = Graph([
         # Input: the client's segments arrive here; the timeline and the answer go back.
         TransportNode("ws://%s:%d" % (args.host, args.port), server=True, send=[ContextUpdate, AgentResult]),
@@ -61,7 +64,9 @@ def main():
         # Agent: one line per window in its timeline; answers at the end of the stream.
         AgentNode(model, "You watch a camera. When the video ends, summarize in two sentences what happened "
                          "and when."),
-        # Vision: describes the windows where something was detected; the agent adds it to its timeline.
+        # Vision: describes the windows where something was detected, in the background (a window
+        # detected while a description is in progress is skipped, with a warning); the agent adds
+        # each description to its timeline, and End waits for the last one.
         VisionNode(model, "Describe what happens in the clip in one or two short sentences."),
     ], name="basic-agent")
     graph.subscribe(ContextUpdate, lambda u: print(u.line, flush=True))

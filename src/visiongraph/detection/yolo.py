@@ -44,7 +44,10 @@ class YoloDetector(Detector):
     P(label) is the highest confidence of that label in any frame; P("nothing") is 1 minus the
     highest target's. `answers["boxes"]` lists every target box: {label, confidence, box: [x, y,
     w, h] in pixels of the frame, time}. `cfg`, `weights` and `names` are paths or URLs (default:
-    YOLOv4-tiny on COCO). `min_confidence` drops weaker boxes before they're counted."""
+    YOLOv4-tiny on COCO). `min_confidence` drops weaker boxes before they're counted.
+
+    Building it downloads nothing: `prepare()` downloads (once) and loads the model, and the
+    first `detect` does it if nothing did before. A graph prepares it when it is built."""
 
     def __init__(self, cfg=None, weights=None, names=None, input_size=416, min_confidence=0.25, nms=0.4):
         try:
@@ -73,8 +76,15 @@ class YoloDetector(Detector):
                 self._labels = [line.strip() for line in f if line.strip()]
         return self._labels
 
+    def prepare(self):
+        """Downloads (once) and loads the model now. Idempotent and thread-safe; detect() does
+        it on first use if nothing did before, and a graph does it when it is built."""
+        self.load()
+
     def load(self):
-        """Downloads (once) and loads the model; detect() calls it when needed."""
+        """Downloads (once) and loads the model; returns it. detect() calls it when needed."""
+        if self._model is not None:
+            return self._model
         with self._lock:
             if self._model is None:
                 import cv2

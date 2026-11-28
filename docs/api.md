@@ -23,3 +23,5 @@ Generated from the docstrings.
 ::: visiongraph.transport
 
 ::: visiongraph.client
+
+::: visiongraph.utils

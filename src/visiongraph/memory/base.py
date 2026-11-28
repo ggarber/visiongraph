@@ -17,7 +17,14 @@ class Memory:
     `add(text, metadata=None) -> id` stores a text; `search(query, k=5) -> [MemoryItem]` returns the
     `k` most relevant, best first; `clear()` forgets everything. Metadata values are strings,
     numbers or booleans. Implementations: ChromaMemory (in-process Chroma), or your own over any
-    store (Qdrant, LanceDB, pgvector, a plain list...)."""
+    store (Qdrant, LanceDB, pgvector, a plain list...).
+
+    Loading: the constructor only stores configuration. `prepare()` opens the store and downloads
+    and loads its embedding model now (the AgentNode calls it when its graph is built); otherwise
+    the first add or search does. Make it idempotent and thread-safe."""
+
+    def prepare(self):
+        """Opens the store and loads what it needs, now. Idempotent. No-op by default."""
 
     def add(self, text, metadata=None):
         raise NotImplementedError

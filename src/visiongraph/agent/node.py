@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from ..data import (ContextUpdate, DetectionResult, End, Error, AgentResult, ToolRequest, ToolResponse,
                     VisionResult)
-from ..graph import Node
+from ..graph import Node, prepare
 from .context import Context, _escape
 from .tools import Tool, Toolset
 
@@ -113,6 +113,10 @@ class AgentNode(Node):
         self.subscribe(VisionResult, self.on_vision)
         self.subscribe(Error, self.on_error)
         self.subscribe(End, self.on_end)
+
+    def prepare(self):
+        """The model, and the memory if there is one, download and load now (Graph(..., prepare=True))."""
+        prepare(self.model, self.memory)
 
     async def _line(self, segment, text, kind):
         if segment is not None:

@@ -9,8 +9,10 @@ VisionNode's system prompt while the stream runs.
 - When the detector finds something, PlanOnDetection (a node of this example) asks the agent to
   plan right away instead of waiting for the end of the stream. The agent can call
   `set_vision_focus(instructions)`, which replaces the VisionNode's system prompt. The VisionNode
-  reads its prompt on every window, so the new focus applies from this window on (PlanOnDetection
-  comes before the VisionNode in the graph, so even to the window that triggered it).
+  reads its prompt when a window arrives, so the new focus applies from this window on
+  (PlanOnDetection comes before the VisionNode in the graph, so even to the window that triggered
+  it). The description itself runs in the background; a window detected while one is in progress
+  isn't described (the VisionNode logs a warning).
 - At the end of the stream the agent answers with a summary, as usual.
 
     pip install visiongraph
@@ -25,13 +27,13 @@ you can see the prompt change.
 
 import argparse
 import logging
-import time
 
 from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, Node, ToolResponse
 from visiongraph.agent import AgentNode, Tool
 from visiongraph.detection import DetectionNode, Query, YoloDetector
 from visiongraph.models import HostedModel, Model, OpenAIModel
 from visiongraph.transport import TransportNode
+from visiongraph.utils import MinInterval
 from visiongraph.vision import VisionNode
 
 BASE_VISION_PROMPT = "You describe short clips from a home camera factually, in one or two sentences."
@@ -53,18 +55,14 @@ class PlanOnDetection(Node):
 
     def __init__(self, agent, min_interval_s=10.0):
         self.agent = agent
-        self.min_interval_s = min_interval_s
-        self._last = None
+        self.throttle = MinInterval(min_interval_s)   # visiongraph.utils
 
     def setup(self):
         self.subscribe(DetectionResult, self.on_detection)
 
     async def on_detection(self, d):
-        now = time.monotonic()
-        if not d.detected or (self._last is not None and now - self._last < self.min_interval_s):
-            return
-        self._last = now
-        await self.agent.respond()
+        if d.detected and self.throttle.acquire(d.segment):
+            await self.agent.respond()
 
 
 class RulesModel(Model):

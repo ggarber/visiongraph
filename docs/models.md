@@ -23,6 +23,8 @@ graph = Graph([..., AgentNode(model, "You watch a camera.", toolset=[alert]),
 - **Video** goes in a user message as `{"type": "video"}`, with the frames passed as `video=(frames, fps)`. The default `describe` does exactly that and calls `generate`, so a model only has to implement `generate` and `chat`.
 - **`stats`** is `{"prompt", "new", "s"}`: prompt and new tokens, and seconds.
 - **`thinking`** turns reasoning on or off for models that have the switch; `None` is the model's default.
+- **`prepare()`** downloads and loads the model now; it is a no-op by default. Constructors load nothing, and a model loads on its first call if nothing prepared it. `Graph(...)` prepares the models of its nodes when it is built (see [Preparing the models](concepts.md#preparing-the-models)). Make it idempotent and thread-safe.
+- **Threads:** the `VisionNode` calls `describe` on a worker thread, in the background, while the `AgentNode` calls `chat` on the graph's thread. A model shared by both must be thread-safe.
 
 A model of your own (a rule, another API, a test double) subclasses `Model`. The [getting started](getting-started.md) example has a stand-in with one rule.
 
@@ -30,8 +32,9 @@ A model of your own (a rule, another API, a test double) subclasses `Model`. The
 
 `HostedModel(model_id="Qwen/Qwen3.5-2B", device="", thinking=False)` runs Qwen3.5 with transformers in this process (`pip install visiongraph`).
 
+- **Loading:** `HostedModel()` loads nothing. `prepare()` downloads Qwen once (into the Hugging Face cache; Qwen3.5-2B is about 4 GB) and loads it onto the device; the first call does it if nothing did before, and `Graph(...)` does it for the nodes that use the model. `model.prepared` says whether it's loaded; `device`, `processor`, `model` and `gpu_name` are set from then on.
 - **Device:** empty picks cuda, then mps (Apple GPU), then cpu. On CUDA it uses bf16 when the GPU has it, else fp16; fp32 on mps and cpu.
-- **One instance for everything:** a lock keeps one generation at a time on the shared GPU, so the VisionNode, the AgentNode and the summaries can share it.
+- **One instance for everything:** a lock keeps one generation at a time on the shared GPU (preprocessing included: the tokenizer isn't safe to share between threads), so the VisionNode's background descriptions, the AgentNode and the summaries can share it: they take turns.
 - **Video:** it passes an even number of frames, which Qwen needs, already sampled (`do_sample_frames=False`).
 - **Tool calls:** it parses Qwen's XML `<tool_call>` format (`parse_tool_calls`).
 - **End of turn:** generation stops at `<|im_end|>`. The Qwen3.5 checkpoints only name `<|endoftext|>` as their end token, so without this the model ran on and wrote the next turns itself: made-up tool results and more tool calls, which were then executed. `parse_tool_calls` also keeps only the model's own turn (`own_turn`): anything after an invented `<tool_response>` or another speaker's turn is dropped.

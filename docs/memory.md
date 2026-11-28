@@ -53,6 +53,7 @@ agent = AgentNode(model, "You watch the front door.",
 - **`path`**: a folder, so the memory survives restarts; `None` keeps it in memory, gone with the process.
 - **`collection`**: one folder can hold several agents' memories, one collection each (3 to 512 letters, digits, `.`, `_` or `-`).
 - **`embedding_function`**: any Chroma embedding function. The default is Chroma's own model (all-MiniLM-L6-v2, ONNX on the CPU), downloaded once into `~/.cache/chroma`.
+- **Loading:** `ChromaMemory()` opens nothing. `prepare()` opens the store and downloads and loads the embedding model; the `AgentNode` calls it when its graph is built, and otherwise the first `add` or `search` does it.
 - **Scores** are the cosine similarity of the query and the item (higher is closer, at most 1).
 - `len(memory)` counts the items; `memory.clear()` forgets them all.
 
@@ -65,6 +66,7 @@ Any store works if it implements three methods, from `visiongraph.memory.Memory`
 | `add(text, metadata=None) -> id` | stores a text; metadata values are strings, numbers or booleans |
 | `search(query, k=5) -> [MemoryItem]` | the `k` most relevant items, best first: `MemoryItem(text, metadata, score, id)` |
 | `clear()` | forgets everything |
+| `prepare()` | optional: opens the store and loads what it needs now (no-op by default); the `AgentNode` calls it when its graph is built |
 
 Qdrant, LanceDB, pgvector or a hosted service can sit behind it. The smallest one, with no embeddings at all:
 

@@ -9,6 +9,7 @@ which would answer "is a person visible?" from audio instead of pixels. The ques
 """
 
 import logging
+import threading
 import time
 
 from ..data import DetectionResult
@@ -22,20 +23,39 @@ QUESTION = "subject"
 
 
 class LayaDetector(Detector):
+    """Building it loads nothing: `prepare()` downloads (once) and loads Laya, and the first
+    `detect` does it if nothing did before. A graph prepares it when it is built."""
+
     def __init__(self, vegaml=True, device="", frames=9, cell_px=512):
         """`frames` evenly spaced frames are tiled into one contact sheet of `cell_px` cells."""
-        import laya
-        import torch
-
-        device = pick_device(torch, device)
-        log.info("Loading Laya (vegaml=%s) on %s", vegaml, device)
-        self.agent = laya.Agent(vegaml=vegaml, device=device)
+        self.vegaml = vegaml
+        self.device = device
         self.frames = frames
         self.cell_px = cell_px
+        self.agent = None   # the laya.Agent, once prepared
+        self._lock = threading.Lock()
+
+    def prepare(self):
+        """Downloads (once) and loads Laya on the device. Idempotent and thread-safe."""
+        if self.agent is not None:
+            return
+        with self._lock:
+            if self.agent is not None:
+                return
+            import laya
+            import torch
+
+            device = pick_device(torch, self.device)
+            started = time.monotonic()
+            log.info("Loading Laya (vegaml=%s) on %s", self.vegaml, device)
+            agent = laya.Agent(vegaml=self.vegaml, device=device)
+            self.device, self.agent = device, agent
+            log.info("Loaded Laya on %s in %.1f s", device, time.monotonic() - started)
 
     def detect(self, clip, query):
         from laya import video as lv
 
+        self.prepare()
         started = time.monotonic()
         frames, times = pick(clip, self.frames)
         sheet = lv.contact_sheet(frames, cell=self.cell_px)

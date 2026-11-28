@@ -1,7 +1,7 @@
 import time
 
 from ..data import MediaSegment
-from ..graph import Node
+from ..graph import Node, prepare
 
 
 class DetectionNode(Node):
@@ -20,6 +20,10 @@ class DetectionNode(Node):
 
     def setup(self):
         self.subscribe(MediaSegment, self.on_segment)
+
+    def prepare(self):
+        """The detector downloads and loads its model now (Graph(..., prepare=True))."""
+        prepare(self.detector)
 
     async def on_segment(self, seg):
         clip = await seg.decode(**self.opts)

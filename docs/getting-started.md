@@ -100,6 +100,8 @@ model = OpenAIModel("gpt-4.1-mini")      # OPENAI_API_KEY from the environment, 
 AgentNode(model, "You watch a camera. Call send_alert if a person is there.", toolset=[alert])
 ```
 
+`HostedModel()` loads nothing yet: `Graph(...)` prepares the models of its nodes, so building the graph downloads Qwen the first time (about 4 GB) and loads it (seconds). `Graph([...], prepare=False)` would load it on first use instead. See [Preparing the models](concepts.md#preparing-the-models).
+
 **A description of each chunk.** Add a `VisionNode` after the `AgentNode`, with the same model: the agent then reads what happened, not only what was detected.
 
 ```python
@@ -107,6 +109,8 @@ from visiongraph.vision import VisionNode
 
 VisionNode(model, "You describe security camera footage briefly: what do the people do?")
 ```
+
+The description runs in the background, so detection keeps up with live video; a segment detected while a description is still in progress is skipped, with a warning, and `End` waits for the last description (see [VisionNode](vision.md#in-the-background)).
 
 Each node takes **one prompt**, its system prompt, as Pipecat's LLM step does (one system instruction; the rest comes from the context). The user messages are built for you: the timeline for the `AgentNode`, the frames, time range and detection for the `VisionNode`.
 

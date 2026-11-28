@@ -57,66 +57,99 @@ def parse_tool_calls(text):
 
 
 class HostedModel(Model):
-    """Qwen3.5 in this process, on cuda, mps or cpu (pip install visiongraph)."""
+    """Qwen3.5 in this process, on cuda, mps or cpu (pip install visiongraph).
+
+    Building it loads nothing: `prepare()` downloads (once, into the Hugging Face cache) and loads
+    the weights, and the first call does it if nothing did before. A graph prepares it when it is
+    built (Graph(..., prepare=True), the default). `device`, `processor`, `model` and `gpu_name`
+    are set once it is prepared (`device` is the requested one until then)."""
 
     def __init__(self, model_id="Qwen/Qwen3.5-2B", device="", thinking=False):
         """`device`: empty picks cuda, then mps, then cpu. `thinking`: the default for calls that
         don't say."""
-        import torch
-        from transformers import AutoModelForImageTextToText, AutoProcessor
-
-        self._torch = torch
-        self.device = pick_device(torch, device)
-        self.thinking = thinking
-        if self.device == "cuda":
-            # T4 (Turing) has no bf16; L4 (Ada) does.
-            dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-        else:
-            dtype = torch.float32  # cpu, and mps for local runs
-        log.info("Loading %s on %s (%s)", model_id, self.device, dtype)
-        self.processor = AutoProcessor.from_pretrained(model_id)
-        # Straight onto the GPU: no full CPU copy first.
-        self.model = AutoModelForImageTextToText.from_pretrained(
-            model_id, dtype=dtype, device_map=self.device).eval()
         self.model_id = model_id
-        self.gpu_name = torch.cuda.get_device_name(0) if self.device == "cuda" else self.device
-        # Stop at the end of the model's turn. The checkpoint's config only names <|endoftext|>, so
-        # without this the model runs past <|im_end|> and writes the next turns itself, including
-        # made-up tool results and more tool calls.
-        tok = self.processor.tokenizer
-        self.stop_ids = [i for i in {tok.convert_tokens_to_ids("<|im_end|>"), tok.eos_token_id,
-                                     tok.convert_tokens_to_ids("<|endoftext|>")}
-                         if isinstance(i, int) and i >= 0 and i != tok.unk_token_id]
+        self.device = device
+        self.thinking = thinking
+        self.processor = None
+        self.model = None
+        self.gpu_name = None
+        self.stop_ids = []
+        self._torch = None
+        self._load_lock = threading.Lock()
         self._lock = threading.Lock()  # one generation at a time on the shared GPU
+
+    @property
+    def prepared(self):
+        return self.model is not None
+
+    def prepare(self):
+        """Downloads (once) and loads Qwen, onto the device. Idempotent and thread-safe."""
+        if self.model is not None:
+            return
+        with self._load_lock:
+            if self.model is not None:
+                return
+            import torch
+            from transformers import AutoModelForImageTextToText, AutoProcessor
+
+            device = pick_device(torch, self.device)
+            if device == "cuda":
+                # T4 (Turing) has no bf16; L4 (Ada) does.
+                dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+            else:
+                dtype = torch.float32  # cpu, and mps for local runs
+            started = time.monotonic()
+            log.info("Loading %s on %s (%s)", self.model_id, device, dtype)
+            processor = AutoProcessor.from_pretrained(self.model_id)
+            # Straight onto the GPU: no full CPU copy first.
+            model = AutoModelForImageTextToText.from_pretrained(
+                self.model_id, dtype=dtype, device_map=device).eval()
+            # Stop at the end of the model's turn. The checkpoint's config only names <|endoftext|>, so
+            # without this the model runs past <|im_end|> and writes the next turns itself, including
+            # made-up tool results and more tool calls.
+            tok = processor.tokenizer
+            self.stop_ids = [i for i in {tok.convert_tokens_to_ids("<|im_end|>"), tok.eos_token_id,
+                                         tok.convert_tokens_to_ids("<|endoftext|>")}
+                             if isinstance(i, int) and i >= 0 and i != tok.unk_token_id]
+            self._torch, self.device, self.processor = torch, device, processor
+            self.gpu_name = torch.cuda.get_device_name(0) if device == "cuda" else device
+            self.model = model   # last: `prepared` is true once everything is set
+            log.info("Loaded %s on %s in %.1f s", self.model_id, device, time.monotonic() - started)
 
     def generate(self, messages, *, tools=None, video=None, max_new_tokens=512, thinking=None):
         """`video` = (list of PIL frames, fps they were sampled at), or None.
 
-        Returns (text, stats) where stats = {"prompt", "new", "s"}."""
+        Returns (text, stats) where stats = {"prompt", "new", "s"}. Thread-safe: the VisionNode's
+        background descriptions and the AgentNode take turns."""
         from transformers.video_utils import VideoMetadata
 
+        self.prepare()
         started = time.monotonic()
-        text = self.processor.apply_chat_template(
-            messages, tools=tools, add_generation_prompt=True, tokenize=False,
-            enable_thinking=self.thinking if thinking is None else thinking,
-        )
-        kwargs = {}
-        if video is not None:
-            frames, fps = video
-            kwargs = {
-                "videos": [frames],
-                "video_metadata": [VideoMetadata(total_num_frames=len(frames), fps=fps,
-                                                 frames_indices=list(range(len(frames))))],
-                "do_sample_frames": False,  # frames are already sampled
-                "cap_pixels_per_frame": True,  # reference per-frame pixel cap: fewer tokens
-            }
-        inputs = self.processor(text=[text], return_tensors="pt", **kwargs).to(self.device)
-        with self._lock, self._torch.inference_mode():
-            out = self.model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False,
-                                      eos_token_id=self.stop_ids or None)
-        new = out[0, inputs["input_ids"].shape[1]:]
-        # Keep the special tokens to find where the turn ends, then drop them.
-        raw = own_turn(self.processor.decode(new, skip_special_tokens=False))
+        # The whole call holds the lock, preprocessing too: the tokenizer isn't safe to share
+        # between threads ("Already borrowed"), and the GPU runs one generation at a time anyway.
+        with self._lock:
+            text = self.processor.apply_chat_template(
+                messages, tools=tools, add_generation_prompt=True, tokenize=False,
+                enable_thinking=self.thinking if thinking is None else thinking,
+            )
+            kwargs = {}
+            if video is not None:
+                frames, fps = video
+                kwargs = {
+                    "videos": [frames],
+                    "video_metadata": [VideoMetadata(total_num_frames=len(frames), fps=fps,
+                                                     frames_indices=list(range(len(frames))))],
+                    "do_sample_frames": False,  # frames are already sampled
+                    "cap_pixels_per_frame": True,  # reference per-frame pixel cap: fewer tokens
+                }
+            inputs = self.processor(text=[text], return_tensors="pt", **kwargs).to(self.device)
+            with self._torch.inference_mode():
+                out = self.model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False,
+                                          eos_token_id=self.stop_ids or None)
+            new = out[0, inputs["input_ids"].shape[1]:]
+            # Keep the special tokens to find where the turn ends, then drop them.
+            decoded = self.processor.decode(new, skip_special_tokens=False)
+        raw = own_turn(decoded)
         result = _THINK.sub("", _SPECIAL.sub("", raw)).strip()
         stats = {"prompt": int(inputs["input_ids"].shape[1]), "new": int(len(new)),
                  "s": round(time.monotonic() - started, 2)}

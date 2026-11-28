@@ -17,7 +17,14 @@ class Detector:
     (local, CPU), OpenAIDetector (OpenAI API). To write your own, subclass it and implement
     `detect`: give every label of `query.criteria` (or `query.targets`) a probability in
     `label_probabilities`, and set `detected` to P(any target) >= `query.threshold`. It's called
-    on the graph's event loop thread, one clip at a time."""
+    on the graph's event loop thread, one clip at a time.
+
+    Loading: the constructor only stores configuration. A detector with a model to download or
+    load does it in `prepare()` (the detection nodes call it when their graph is built), and on
+    its first `detect` if nothing called it before. Make `prepare()` idempotent and thread-safe."""
+
+    def prepare(self):
+        """Downloads and loads the model now. Idempotent. No-op by default."""
 
     def detect(self, clip, query):
         """VideoClip, Query -> data.DetectionResult. Its `segment` may be left out (the built-in

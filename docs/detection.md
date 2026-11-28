@@ -9,6 +9,10 @@ The detection nodes decide, for every segment, which of a set of labels appear i
 | [`OpenAIDetector`](#openaidetector) | the OpenAI API (or a compatible server) | `visiongraph` | open-ended labels, no GPU |
 | [your own](#your-own-detector) | anywhere | | anything else |
 
+## Loading
+
+Detector constructors load nothing. A detector with a model loads it in **`prepare()`**: the detection nodes call it when their graph is built (`Graph(..., prepare=True)`, the default; see [Preparing the models](concepts.md#preparing-the-models)), and the first `detect` does it if nothing did before. It's idempotent and thread-safe, so a detector shared by two nodes is loaded once. `YoloDetector` downloads its model then (once), `LayaDetector` loads Laya, `OpenAIDetector` has nothing to load.
+
 ## Query
 
 `Query(criteria, targets, threshold=0.8, instructions=...)`:
@@ -42,7 +46,7 @@ ObjectDetectionNode(["movement"], MotionDetector(), threshold=0.3)
 
 `YoloDetector(cfg=None, weights=None, names=None, input_size=416, min_confidence=0.25, nms=0.4)` runs YOLO with **OpenCV's DNN module**: no PyTorch, so it runs on a CPU or a Raspberry Pi (`pip install visiongraph`).
 
-- **The default model** is YOLOv4-tiny trained on the 80 **COCO** classes: person, bicycle, car, dog, cat, bird, and so on. It is downloaded once into `~/.cache/visiongraph/yolo`; `VISIONGRAPH_CACHE` changes the folder. `detector.labels` lists the classes.
+- **The default model** is YOLOv4-tiny trained on the 80 **COCO** classes: person, bicycle, car, dog, cat, bird, and so on. It is downloaded once, by `prepare()` (when the graph is built) or the first `detect`, into `~/.cache/visiongraph/yolo`; `VISIONGRAPH_CACHE` changes the folder. `detector.labels` lists the classes.
 - **Probabilities:** P(label) is the highest confidence of that label in any frame. P("nothing") is 1 minus the highest target's.
 - **Boxes:** `answers["boxes"]` lists every target box as `{label, confidence, box: [x, y, w, h], time}`.
 - **Any Darknet YOLO model** works: pass its `cfg`, `weights` and class `names`, as paths or URLs.
@@ -52,6 +56,7 @@ ObjectDetectionNode(["movement"], MotionDetector(), threshold=0.3)
 
 `LayaDetector(vegaml=True, device="", frames=9, cell_px=512)` runs [Laya](https://pypi.org/project/laya/) in-process (`pip install visiongraph`).
 
+- `LayaDetector()` loads nothing; `prepare()` (when the graph is built) or the first `detect` loads Laya onto the device.
 - It tiles evenly spaced frames into **one contact sheet** and asks a `choice` question. Laya's own `predict(video=...)` answers from the speech transcript when a clip has speech, which would answer "is a person visible?" from audio.
 - On the multimodal reader, yes/no questions returned ~1.0 for every clip, so it uses `choice` questions.
 
@@ -74,7 +79,7 @@ Subclass `Detector` and implement `detect(clip, query)`. It gets a `VideoClip` (
 - put anything else the detector produced in `answers`;
 - pass `segment=clip.segment`, the `MediaSegment` the clip was decoded from. It's optional: the detection nodes always set `segment` and `clip` to the segment they decoded before they publish, so every published `DetectionResult` points at its segment (and a `VisionResult` at the same one).
 
-It runs on the graph's thread, one clip at a time, so it needs no locks; blocking calls (a model, an HTTP request) are fine.
+It runs on the graph's thread, one clip at a time, so it needs no locks; blocking calls (a model, an HTTP request) are fine. If it has a model to load, keep the constructor cheap and load it in `prepare()` (idempotent), and call that from `detect` too.
 
 
 ```python

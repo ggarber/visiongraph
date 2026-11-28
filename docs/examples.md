@@ -32,9 +32,9 @@ TransportNode (input) ─► DetectionNode ─► AgentNode ◄─ VisionNode
 
 - **Input:** the client sends every 4 s chunk over a WebSocket, and the server's `TransportNode` pushes each one into the graph as a `MediaSegment`.
 - **Detection:** `DetectionNode` decodes each segment once and asks the detector about `--objects` (default `person`). The detector is `YoloDetector` by default: OpenCV, no GPU. `--detector laya` and `--detector openai` swap in the others.
-- **Vision:** `VisionNode` describes the windows where something was found.
+- **Vision:** `VisionNode` describes the windows where something was found, in the background: detection keeps going meanwhile, a window detected while a description is in progress is skipped (the server logs a warning), and `End` waits for the last description.
 - **Agent:** `AgentNode` keeps one line per window in its timeline, and when the client stops it answers with a summary. It has no tools.
-- **Model:** one model serves vision and the agent: `HostedModel` (Qwen3.5-2B in this process) or `--model openai` (`OPENAI_API_KEY`).
+- **Model:** one model serves vision and the agent: `HostedModel` (Qwen3.5-2B in this process) or `--model openai` (`OPENAI_API_KEY`). Building the graph loads it (and YOLO), before the server starts listening; the first run downloads them.
 
 ```bash
 pip install visiongraph
@@ -42,14 +42,24 @@ python examples/basic_agent/server.py                       # listens on ws://0.
 python examples/basic_agent/client.py --source video.mp4    # or the default camera
 ```
 
-On a hallway clip, with Qwen3.5-2B on a Mac (the perception lines are cut short here):
+On a hallway clip sent with `--fast`, with Qwen3.5-2B on a Mac (the perception lines are cut short here). The first description took longer than the next two windows, so they were skipped; it arrived after the last detection, and the answer still has it:
 
 ```
-server   context  <detection start="00:00" end="00:04" mode="realtime">nothing detected (p=0.00)</detection>
+server   context  <detection start="00:04" end="00:08" mode="realtime">person (p=0.67)</detection>
+server   context  <detection start="00:08" end="00:12" mode="realtime">person (p=0.59)</detection>
+server   context  <detection start="00:12" end="00:16" mode="realtime">person (p=0.67)</detection>
+...
+server   context  <detection start="00:56" end="00:58" mode="realtime">nothing detected (p=0.00)</detection>
 server   context  <detection start="00:04" end="00:08" mode="realtime">person (p=0.67)</detection>
                   <perception start="00:04" end="00:08" mode="realtime">A person in a light blue shirt…</perception>
-...
-server   answer   A person in a light blue shirt and black pants was first seen … around the 4-second mark, …
+server   answer   A person in a light blue shirt and black pants was detected dancing … between 00:04 and 00:08. …
+```
+
+and on the server:
+
+```
+WARNING:visiongraph.vision.node:VisionNode skipped segment #2 (00:08-00:12): still describing segment #1 (00:04-00:08)
+WARNING:visiongraph.vision.node:VisionNode skipped segment #3 (00:12-00:16): still describing segment #1 (00:04-00:08)
 ```
 
 ## adaptive_vision
