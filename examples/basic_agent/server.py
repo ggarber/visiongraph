@@ -7,7 +7,7 @@
 - Vision: a model describes the segments where something was found.
 - Agent (the LLM): keeps the timeline and, when the client stops, answers with a summary.
 
-    pip install "visiongraph[ws,yolo,qwen]"
+    pip install visiongraph
     python examples/basic_agent/server.py                         # listens on ws://0.0.0.0:8765
     python examples/basic_agent/client.py --source video.mp4      # in another terminal
 

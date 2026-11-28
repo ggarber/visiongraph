@@ -12,7 +12,7 @@ class ObjectDetectionNode(Node):
     that asks for the same options), so it works right after a MediaSource or a RingBuffer on a
     camera, and right after a TransportNode on a server. Timings: decode_s, detect_s.
 
-    `detector` is any Detector: YoloDetector by default (pip install "visiongraph[yolo]"), or
+    `detector` is any Detector: YoloDetector by default (pip install visiongraph), or
     LayaDetector, OpenAIDetector, or your own. A segment is `detected` when P(any object) >= `threshold`.
     Errors (e.g. a file that can't be decoded) become Error items, as with every node."""
 

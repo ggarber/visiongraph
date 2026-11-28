@@ -8,8 +8,8 @@ only exists while the system is armed. Two things change the tools:
 
     python examples/dynamic_tools/server.py                         # listens on ws://0.0.0.0:8765
     python examples/dynamic_tools/server.py --armed-after 10        # armed by a timer after 10 s
-    python examples/dynamic_tools/server.py --llm hosted            # Qwen3.5 plans (visiongraph[qwen])
-    python examples/dynamic_tools/server.py --llm openai            # OpenAI plans (visiongraph[http], OPENAI_API_KEY)
+    python examples/dynamic_tools/server.py --llm hosted            # Qwen3.5 plans (visiongraph)
+    python examples/dynamic_tools/server.py --llm openai            # OpenAI plans (visiongraph, OPENAI_API_KEY)
 
 The default "rules" stand-in needs no model: if something was detected it arms the system (unless it
 is armed) and then sounds the alarm. Pair it with any client, e.g. examples/alert_on_person/client.py

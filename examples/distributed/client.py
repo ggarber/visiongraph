@@ -1,12 +1,12 @@
 """One agent split across two machines. This side (e.g. a camera) records and detects objects,
 and sends only the detections: the video never leaves it. The server plans with them.
 
-    pip install "visiongraph[ws]"
+    pip install visiongraph
     python examples/distributed/client.py                            # the default camera
     python examples/distributed/client.py --source video.mp4 --url ws://SERVER:8765
 
 DetectionResult: the default "motion" needs no model (it reports "movement" when frames change);
---detector yolo looks for --objects with YOLO (pip install "visiongraph[yolo]").
+--detector yolo looks for --objects with YOLO (pip install visiongraph).
 Set TRACE=1 to see every item this side publishes and every node that handles it.
 """
 

@@ -57,7 +57,7 @@ def parse_tool_calls(text):
 
 
 class HostedModel(Model):
-    """Qwen3.5 in this process, on cuda, mps or cpu (pip install "visiongraph[qwen]")."""
+    """Qwen3.5 in this process, on cuda, mps or cpu (pip install visiongraph)."""
 
     def __init__(self, model_id="Qwen/Qwen3.5-2B", device="", thinking=False):
         """`device`: empty picks cuda, then mps, then cpu. `thinking`: the default for calls that

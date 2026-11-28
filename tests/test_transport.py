@@ -1,5 +1,5 @@
 """TransportNode and its codec: two graphs, as on two machines. In-memory pair always; a real
-WebSocket on localhost when `websockets` is installed (pip install "visiongraph[ws]")."""
+WebSocket on localhost when `websockets` is installed (pip install visiongraph)."""
 
 import os
 import socket
@@ -143,7 +143,7 @@ class TransportTest(unittest.TestCase):
         message = codec.encode(AgentResult("ok", [], source=object()))
         self.assertNotIn("source", message["data"])
 
-    @unittest.skipUnless(HAVE_WS, "needs websockets (pip install visiongraph[ws])")
+    @unittest.skipUnless(HAVE_WS, "needs websockets (pip install visiongraph)")
     def test_over_a_real_websocket(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))

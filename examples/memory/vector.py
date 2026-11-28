@@ -1,6 +1,6 @@
 """Memory across sessions with ChromaMemory: the second run recalls the first.
 
-    pip install "visiongraph[memory]"        # plus ffmpeg on PATH; no GPU or API key
+    pip install visiongraph        # plus ffmpeg on PATH; no GPU or API key
     python examples/memory/vector.py
 
 Two sessions of the same 8 s test video share one ChromaMemory in a folder. In the first, the

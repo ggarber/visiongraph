@@ -1,6 +1,6 @@
 """YOLO object detection with OpenCV's DNN module: no PyTorch, runs on a CPU or a Raspberry Pi.
 
-pip install "visiongraph[yolo]". The default model, YOLOv4-tiny trained on the 80 COCO classes
+pip install visiongraph. The default model, YOLOv4-tiny trained on the 80 COCO classes
 (person, car, dog, ...), is downloaded once into ~/.cache/visiongraph/yolo (VISIONGRAPH_CACHE
 changes the folder). Any Darknet YOLO model works: pass its cfg, weights and class names.
 """
@@ -51,7 +51,7 @@ class YoloDetector(Detector):
             import cv2  # noqa: F401
             import numpy  # noqa: F401
         except ImportError as e:
-            raise ImportError('YoloDetector needs OpenCV: pip install "visiongraph[yolo]"') from e
+            raise ImportError('YoloDetector needs OpenCV: pip install visiongraph') from e
         self.files = {"cfg": cfg or YOLOV4_TINY["cfg"], "weights": weights or YOLOV4_TINY["weights"],
                       "names": names or YOLOV4_TINY["names"]}
         self.input_size = input_size

@@ -8,22 +8,27 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 # The core (graph, data, video input, context, tool loop, notifications) only needs Pillow, plus
 # ffmpeg/ffprobe on PATH for decoding. Models come in through the extras.
-dependencies = ["pillow>=9.0"]
+# One install for everything: `pip install visiongraph`. The models still load lazily, so importing
+# visiongraph stays cheap; ffmpeg/ffprobe must be on PATH for media.
+dependencies = [
+    "pillow>=9.0",
+    "numpy>=1.21",
+    "websockets>=13",                       # TransportNode over WebSocket
+    "httpx>=0.27",                          # OpenAIModel, OpenAIDetector, WebhookChannel
+    "opencv-python-headless>=4.5,<5",       # YoloDetector (OpenCV DNN; 5 dropped the Darknet loader)
+    "chromadb>=1.0",                        # ChromaMemory
+    "torch>=2.4",                           # HostedModel, LayaDetector
+    "torchvision>=0.19",
+    "transformers>=5.0",
+    "accelerate>=1.0",
+    "laya>=0.4.29",                         # LayaDetector
+]
 keywords = ["video", "vision", "agents", "llm", "pub-sub", "qwen"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Multimedia :: Video",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-
-[project.optional-dependencies]
-laya = ["laya>=0.4.29", "torch>=2.4", "torchvision>=0.19"]
-qwen = ["torch>=2.4", "torchvision>=0.19", "transformers>=5.0", "accelerate>=1.0"]
-http = ["httpx>=0.27"]   # OpenAIModel, OpenAIDetector, WebhookChannel
-ws = ["websockets>=13"]   # TransportNode over WebSocket
-yolo = ["opencv-python-headless>=4.5,<5", "numpy>=1.21"]   # YoloDetector (OpenCV DNN, no PyTorch)
-memory = ["chromadb>=1.0"]   # ChromaMemory (in-process vector store, default local embeddings)
-all = ["visiongraph[laya,qwen,http,ws,yolo,memory]"]
 
 [project.scripts]
 visiongraph-client = "visiongraph.client:main"

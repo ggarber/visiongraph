@@ -1,7 +1,7 @@
 """Transports: how two TransportNodes exchange messages. A transport moves JSON-friendly dicts
 both ways between exactly two peers; one side listens (server=True), the other connects.
 
-  - WebSocketTransport  ws://host:port (pip install "visiongraph[ws]")
+  - WebSocketTransport  ws://host:port (pip install visiongraph)
   - MemoryTransport     two ends in one process, for tests (memory_pair())
 
 Other transports (WebRTC data channels, MQTT, ...) implement the same four methods and are picked

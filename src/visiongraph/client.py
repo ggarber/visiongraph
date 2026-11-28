@@ -9,7 +9,7 @@ As a class:
 
     Client("ws://server:8765", objects=["person"]).run()          # until Ctrl-C
 
-From the command line (pip install "visiongraph[ws,yolo]"):
+From the command line (pip install visiongraph):
 
     visiongraph-client ws://server:8765 --objects person,dog
     python -m visiongraph.client ws://server:8765 --source video.mp4

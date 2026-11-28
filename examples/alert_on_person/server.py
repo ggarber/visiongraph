@@ -2,11 +2,9 @@
 the same model decides whether to call a tool. The context lines, tool calls and answer go back to
 the client.
 
-    pip install "visiongraph[ws,laya,qwen]"
+    pip install visiongraph
     python examples/alert_on_person/server.py                        # listens on ws://0.0.0.0:8765
-
-    pip install "visiongraph[ws,http]"                               # no GPU: OpenAI for everything
-    OPENAI_API_KEY=... python examples/alert_on_person/server.py --detector openai --model openai
+    OPENAI_API_KEY=... python examples/alert_on_person/server.py --detector openai --model openai   # no GPU
 
 By default it runs Laya and Qwen3.5-2B (HostedModel) in this process: on a CUDA GPU, Apple Silicon
 (mps) or, slowly, the CPU. The first run downloads the models (a few GB). Use

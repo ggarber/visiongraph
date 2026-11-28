@@ -13,4 +13,4 @@ result = notifier.send("warning", "Someone is at the door.")
 - **Throttle:** at most `max_per_video` notifications. Each must differ from those already sent: by `similarity` (0–1, on the normalized text), it must stay below `max_similarity`.
 - **Throttled notifications** reach no channel. `send` returns `{"delivered": false, "throttled": "<why>"}`, which a model can read.
 - **Delivered notifications** return `{"delivered", "notification", "remaining", "channels": [...]}`. A broken channel doesn't stop the others.
-- **Channels:** `WebhookChannel(url, extra=None)` POSTs the notification as JSON (`pip install "visiongraph[http]"`). `CallbackChannel(fn, name)` hands it to a function. To add your own, subclass `Channel` and implement `send(notification)`.
+- **Channels:** `WebhookChannel(url, extra=None)` POSTs the notification as JSON (`pip install visiongraph`). `CallbackChannel(fn, name)` hands it to a function. To add your own, subclass `Channel` and implement `send(notification)`.

@@ -1,6 +1,6 @@
 """ChromaMemory: a Memory in Chroma (https://www.trychroma.com), running in this process.
 
-pip install "visiongraph[memory]". In memory when `path` is None, persistent in that folder
+pip install visiongraph. In memory when `path` is None, persistent in that folder
 otherwise. Texts are embedded with Chroma's default model (all-MiniLM-L6-v2, ONNX on the CPU,
 downloaded once into ~/.cache/chroma): no server and no API key.
 """
@@ -31,7 +31,7 @@ class ChromaMemory(Memory):
         try:
             import chromadb
         except ImportError as e:
-            raise ImportError('ChromaMemory needs chromadb: pip install "visiongraph[memory]"') from e
+            raise ImportError('ChromaMemory needs chromadb: pip install visiongraph') from e
         self.path = path
         self.client = chromadb.PersistentClient(path=path) if path else chromadb.EphemeralClient()
         options = {"metadata": {"hnsw:space": "cosine"}}   # score = 1 - cosine distance

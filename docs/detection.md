@@ -4,9 +4,9 @@ The detection nodes decide, for every segment, which of a set of labels appear i
 
 | detector | runs | install | good for |
 |---|---|---|---|
-| [`LayaDetector`](#layadetector) | locally (GPU, Apple Silicon or CPU) | `visiongraph[laya]` | open-ended labels described in words |
-| [`YoloDetector`](#yolodetector) | locally, on a CPU or a Raspberry Pi | `visiongraph[yolo]` | the 80 COCO classes (person, car, dog, ...), with boxes |
-| [`OpenAIDetector`](#openaidetector) | the OpenAI API (or a compatible server) | `visiongraph[http]` | open-ended labels, no GPU |
+| [`LayaDetector`](#layadetector) | locally (GPU, Apple Silicon or CPU) | `visiongraph` | open-ended labels described in words |
+| [`YoloDetector`](#yolodetector) | locally, on a CPU or a Raspberry Pi | `visiongraph` | the 80 COCO classes (person, car, dog, ...), with boxes |
+| [`OpenAIDetector`](#openaidetector) | the OpenAI API (or a compatible server) | `visiongraph` | open-ended labels, no GPU |
 | [your own](#your-own-detector) | anywhere | | anything else |
 
 ## Query
@@ -40,7 +40,7 @@ ObjectDetectionNode(["movement"], MotionDetector(), threshold=0.3)
 
 ## YoloDetector
 
-`YoloDetector(cfg=None, weights=None, names=None, input_size=416, min_confidence=0.25, nms=0.4)` runs YOLO with **OpenCV's DNN module**: no PyTorch, so it runs on a CPU or a Raspberry Pi (`pip install "visiongraph[yolo]"`).
+`YoloDetector(cfg=None, weights=None, names=None, input_size=416, min_confidence=0.25, nms=0.4)` runs YOLO with **OpenCV's DNN module**: no PyTorch, so it runs on a CPU or a Raspberry Pi (`pip install visiongraph`).
 
 - **The default model** is YOLOv4-tiny trained on the 80 **COCO** classes: person, bicycle, car, dog, cat, bird, and so on. It is downloaded once into `~/.cache/visiongraph/yolo`; `VISIONGRAPH_CACHE` changes the folder. `detector.labels` lists the classes.
 - **Probabilities:** P(label) is the highest confidence of that label in any frame. P("nothing") is 1 minus the highest target's.
@@ -50,14 +50,14 @@ ObjectDetectionNode(["movement"], MotionDetector(), threshold=0.3)
 
 ## LayaDetector
 
-`LayaDetector(vegaml=True, device="", frames=9, cell_px=512)` runs [Laya](https://pypi.org/project/laya/) in-process (`pip install "visiongraph[laya]"`).
+`LayaDetector(vegaml=True, device="", frames=9, cell_px=512)` runs [Laya](https://pypi.org/project/laya/) in-process (`pip install visiongraph`).
 
 - It tiles evenly spaced frames into **one contact sheet** and asks a `choice` question. Laya's own `predict(video=...)` answers from the speech transcript when a clip has speech, which would answer "is a person visible?" from audio.
 - On the multimodal reader, yes/no questions returned ~1.0 for every clip, so it uses `choice` questions.
 
 ## OpenAIDetector
 
-`OpenAIDetector(model="gpt-4.1-mini", api_key=None, base_url=None, frames=9, cell_px=384, detail="auto", timeout_s=60, system_prompt=..., max_new_tokens=200)` asks an OpenAI vision model the same question Laya gets (`pip install "visiongraph[http]"`).
+`OpenAIDetector(model="gpt-4.1-mini", api_key=None, base_url=None, frames=9, cell_px=384, detail="auto", timeout_s=60, system_prompt=..., max_new_tokens=200)` asks an OpenAI vision model the same question Laya gets (`pip install visiongraph`).
 
 - **What it sends:** `frames` evenly spaced frames tiled into **one contact sheet** of `cell_px` cells (like Laya), as one image, with the query's `instructions` and each label with its description (`criteria`). The system prompt says the frames are in time order and asks for a probability per option.
 - **What it asks for:** JSON with a probability for every label, enforced with a strict JSON schema (`response_format`): `{"person": 0.8, "nothing": 0.2}`.

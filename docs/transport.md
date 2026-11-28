@@ -80,7 +80,7 @@ The wire name of a type is its class name, so both sides must run the same versi
 
 | URL | transport |
 |---|---|
-| `ws://host:port`, `wss://…` | `WebSocketTransport` (`pip install "visiongraph[ws]"`): JSON messages over one WebSocket; the server talks to the first client that connects |
+| `ws://host:port`, `wss://…` | `WebSocketTransport` (`pip install visiongraph`): JSON messages over one WebSocket; the server talks to the first client that connects |
 | — | `memory_pair()`: two ends in one process, for tests |
 
 The node takes a URL or a `Transport` object. Other transports, such as WebRTC data channels or MQTT, implement the same four methods (`start`, `send`, `wait_connected`, `close`) and are picked by URL scheme in `open_transport`.

@@ -79,13 +79,10 @@ VisionGraph only moves events between nodes. It knows nothing about HTTP, sessio
 ## Install
 
 ```bash
-pip install visiongraph                 # graph, media input, context, tool loop, notifications
-pip install "visiongraph[laya,qwen]"    # + local detection (Laya) and Qwen3.5 (HostedModel) for vision and tools
-pip install "visiongraph[http]"         # + OpenAIModel, OpenAIDetector and WebhookChannel
-pip install "visiongraph[ws]"           # + TransportNode over WebSocket (two machines)
-pip install "visiongraph[yolo]"         # + YoloDetector (OpenCV, no PyTorch)
-pip install "visiongraph[memory]"       # + ChromaMemory (memory across sessions, in-process vector store)
+pip install visiongraph
 ```
+
+One install for everything: the graph, media input (camera, streams, ring buffer), the transport, the detectors (Laya, YOLO, OpenAI), the models (Qwen3.5 in-process, OpenAI), memory (Chroma) and notifications. It brings PyTorch, so it's a few GB; the models are only downloaded when first used.
 
 Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Start with [Getting started](getting-started.md): a whole agent that runs without a GPU or an API key.
 

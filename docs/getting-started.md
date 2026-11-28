@@ -3,18 +3,10 @@
 ## Install
 
 ```bash
-pip install visiongraph          # the core: graph, media input, context, tool loop, notifications
+pip install visiongraph
 ```
 
-You also need `ffmpeg` and `ffprobe` on `PATH` (`brew install ffmpeg`, `apt install ffmpeg`). The example below needs nothing else: no GPU, no API key. To make it real later, add an extra:
-
-```bash
-pip install "visiongraph[qwen]"  # HostedModel: Qwen3.5 in this process (GPU, Apple Silicon or CPU)
-pip install "visiongraph[http]"  # OpenAIModel and OpenAIDetector
-pip install "visiongraph[laya]"  # LayaDetector
-pip install "visiongraph[yolo]"  # YoloDetector (OpenCV, no PyTorch)
-pip install "visiongraph[memory]"  # ChromaMemory: memory across sessions
-```
+That's everything: the detectors (Laya, YOLO, OpenAI), the models (Qwen3.5 in this process, OpenAI), memory, the transport and notifications. You also need `ffmpeg` and `ffprobe` on `PATH` (`brew install ffmpeg`, `apt install ffmpeg`). The example below needs nothing else: no GPU, no API key, no model download.
 
 ## A first agent
 

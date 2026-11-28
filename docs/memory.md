@@ -12,7 +12,7 @@ An `AgentNode` forgets everything when its graph closes: its [context](agent.md#
 ## Built-in memory
 
 ```bash
-pip install "visiongraph[memory]"     # Chroma, in-process; its embedding model is downloaded once (~80 MB)
+pip install visiongraph     # Chroma, in-process; its embedding model is downloaded once (~80 MB)
 ```
 
 ```python
@@ -164,7 +164,7 @@ agent = AgentNode(model, "You watch a camera. Known facts:\n" + store.prompt(), 
 [`examples/memory/`](https://github.com/ggarber/claudecam/tree/main/visiongraph/examples/memory) runs two sessions of a test video, without a GPU or an API key:
 
 ```bash
-pip install "visiongraph[memory]"
+pip install visiongraph
 python examples/memory/vector.py      # ChromaMemory: the second session recalls the first
 python examples/memory/facts.py       # tools over a JSON file: the second session reads the fact back
 ```

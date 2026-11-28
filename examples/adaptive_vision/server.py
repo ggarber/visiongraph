@@ -13,7 +13,7 @@ VisionNode's system prompt while the stream runs.
   comes before the VisionNode in the graph, so even to the window that triggered it).
 - At the end of the stream the agent answers with a summary, as usual.
 
-    pip install "visiongraph[ws,yolo,qwen]"
+    pip install visiongraph
     python examples/adaptive_vision/server.py                     # Qwen3.5-2B in this process
     python examples/adaptive_vision/server.py --model rules       # no GPU: a stand-in model
     python examples/adaptive_vision/client.py --source video.mp4  # in another terminal

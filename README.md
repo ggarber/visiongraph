@@ -13,15 +13,12 @@ VisionGraph only moves events between nodes. It knows nothing about HTTP, sessio
 ## Install
 
 ```bash
-pip install visiongraph                 # the core: graph, media input, context, tool loop, notifications
-pip install "visiongraph[laya,qwen]"    # + local detection (Laya) and Qwen3.5 (HostedModel) for vision and tools
-pip install "visiongraph[http]"         # + OpenAIModel, OpenAIDetector and WebhookChannel
-pip install "visiongraph[ws]"           # + TransportNode over WebSocket (two machines)
-pip install "visiongraph[yolo]"         # + YoloDetector (OpenCV, no PyTorch)
-pip install "visiongraph[memory]"       # + ChromaMemory (memory across sessions, in-process vector store)
+pip install visiongraph
 ```
 
-Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Until it's on PyPI, install from this folder: `pip install -e "./visiongraph[laya,qwen]"`.
+One install for everything: the graph, media input (camera, streams, ring buffer), the transport, the detectors (Laya, YOLO, OpenAI), the models (Qwen3.5 in-process, OpenAI), memory (Chroma) and notifications. It brings PyTorch, so it's a few GB; the models are only downloaded when first used.
+
+Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Until it's on PyPI, install from this folder: `pip install -e ./visiongraph`.
 
 **Start with [Getting started](docs/getting-started.md)**: a whole agent that runs without a GPU or an API key ([`examples/getting_started/agent.py`](examples/getting_started/agent.py)), and how to make it real.
 
@@ -70,7 +67,7 @@ The `VisionNode` and the `AgentNode` both take a `model`, and one instance can s
 
 ## Memory
 
-`AgentNode(model, ..., memory=ChromaMemory("memory/"))` keeps what it learns across sessions in [Chroma](https://www.trychroma.com), an open-source vector database running in-process (`pip install "visiongraph[memory]"`, no server or API key). Before it answers, the best matches for the session's timeline go into its prompt as `<memories>`; the model gets `remember` and `recall` tools; `remember_session=True` stores each session. Any store can implement `Memory`, or you can build memory from plain tools. See [docs/memory.md](docs/memory.md) and `examples/memory/`.
+`AgentNode(model, ..., memory=ChromaMemory("memory/"))` keeps what it learns across sessions in [Chroma](https://www.trychroma.com), an open-source vector database running in-process (`pip install visiongraph`, no server or API key). Before it answers, the best matches for the session's timeline go into its prompt as `<memories>`; the model gets `remember` and `recall` tools; `remember_session=True` stores each session. Any store can implement `Memory`, or you can build memory from plain tools. See [docs/memory.md](docs/memory.md) and `examples/memory/`.
 
 ## One process
 
@@ -105,7 +102,7 @@ Each node takes one prompt, its system prompt, as in Pipecat's LLM step (one sys
 
 ## Two machines, the default client, and tracing
 
-- A **`TransportNode`** (`visiongraph.transport`, `pip install "visiongraph[ws]"`) connects a graph to a graph in another process over a WebSocket, forwarding events and media both ways. One agent can then run part on a camera (decode, detect) and part on a server (describe, plan). See [docs/transport.md](docs/transport.md) and `examples/distributed/`.
+- A **`TransportNode`** (`visiongraph.transport`, `pip install visiongraph`) connects a graph to a graph in another process over a WebSocket, forwarding events and media both ways. One agent can then run part on a camera (decode, detect) and part on a server (describe, plan). See [docs/transport.md](docs/transport.md) and `examples/distributed/`.
 - **The default client** (`visiongraph-client ws://server:8765 --objects person,dog`, or `Client("ws://server:8765", objects=["person"]).run()`): MediaSource ► RingBuffer ► ObjectDetectionNode ► TransportNode. While nothing is detected it keeps the last 8 s and sends nothing; then it sends those 8 s and the live chunks until nothing has been seen for 15 s. See [docs/client.md](docs/client.md).
 - **`TRACE=1`** logs every event published in a graph, with its source, and every node that handles it. See [docs/tracing.md](docs/tracing.md).
 

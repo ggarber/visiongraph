@@ -1,5 +1,5 @@
 """Memory: the AgentNode with a fake Memory (recall in the prompt, the tools, remember_session), and a
-real ChromaMemory round trip when chromadb is installed (pip install "visiongraph[memory]"; it
+real ChromaMemory round trip when chromadb is installed (pip install visiongraph; it
 downloads Chroma's embedding model once)."""
 
 import shutil
@@ -135,7 +135,7 @@ class AgentMemoryTest(unittest.TestCase):
         self.assertNotIn("<memories>", model.prompts[0][1]["content"])
 
 
-@unittest.skipUnless(HAVE_CHROMA, 'needs chromadb (pip install "visiongraph[memory]")')
+@unittest.skipUnless(HAVE_CHROMA, 'needs chromadb (pip install visiongraph)')
 class ChromaMemoryTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
