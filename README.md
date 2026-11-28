@@ -56,8 +56,8 @@ Graph (one dispatch thread, running an asyncio loop):
 | `media/` | `MediaSource`: records a camera (or a file) with ffmpeg in chunks (4 s by default). `RingBuffer`: keeps the last seconds and releases them, then the live media, around detections. `StreamSource`: cuts a fragmented MP4 into segments while it arrives, or a regular mp4 by time once it's complete. Frame helpers (`extract`, `pick`, `contact_sheet`) |
 | `detection/` | `Detector` interface and `Query` (labels, targets, threshold). `LayaDetector` (local), `YoloDetector` (local, OpenCV, COCO classes), `OpenAIDetector` (OpenAI API, JSON probabilities per label). `DetectionNode` (decodes each segment, publishes the clip and the detection). `ObjectDetectionNode(objects)`: is any of these objects in a segment |
 | `models/` | `Model` interface (`chat`, `generate`, `describe`), shared by the VisionNode and the AgentNode. `HostedModel`: Qwen3.5 with transformers in this process, with its `<tool_call>` parser. `OpenAIModel`: OpenAI chat completions, or any compatible server |
-| `vision/` | `VisionNode(model, ...)`: describes the segments where something was detected |
-| `agent/` | `AgentNode(model, ...)`: keeps the context and, at the end, runs the tool loop. `Context`: tagged lines per window, compacted into a running summary (`llm_summarizer`). `Tool` / `Toolset` |
+| `vision/` | `VisionNode(model, system_prompt)`: describes the segments where something was detected. One prompt, the system prompt (what to describe); the user message is built from the clip |
+| `agent/` | `AgentNode(model, system_prompt)`: keeps the context and, at the end, runs the tool loop. One prompt, the system prompt; the user message is the context's timeline. `Context`: tagged lines per window, compacted into a running summary (`llm_summarizer`). `Tool` / `Toolset` |
 | `memory/` | `Memory` interface (`add`, `search`, `clear`) and `ChromaMemory` (Chroma in-process, persistent in a folder): what an `AgentNode` keeps across sessions |
 | `transport/` | `TransportNode`: one graph in two processes, over a WebSocket |
 | `client.py` | `Client` and the `visiongraph-client` command: MediaSource ► RingBuffer ► ObjectDetectionNode ► TransportNode |
@@ -89,7 +89,7 @@ graph = Graph([
     DetectionNode(LayaDetector(), Query(criteria={"person": "a human being", "nothing": "an empty scene"},
                                         targets=["person"], threshold=0.8)),
     AgentNode(model, "You watch a camera. Call send_alert if someone is there.", toolset=[alert]),
-    VisionNode(model, "Describe what people do.", "In 2 sentences."),
+    VisionNode(model, "Describe what people do, in 2 sentences."),
 ])
 graph.subscribe(AgentResult, lambda r: print(r.text, r.tool_calls))
 
@@ -100,6 +100,8 @@ with open("clip.mp4", "rb") as f:
 source.end("clip.mp4")      # cuts it by time if it isn't a fragmented MP4
 graph.close()               # End: the agent answers; then the nodes and the source's files are released
 ```
+
+Each node takes one prompt, its system prompt, as in Pipecat's LLM step (one system instruction; the rest comes from the context). The user messages are built for you: the `AgentNode` sends the timeline of the context, the `VisionNode` the frames with the clip's time range and detection.
 
 ## Two machines, the default client, and tracing
 

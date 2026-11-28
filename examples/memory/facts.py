@@ -89,7 +89,7 @@ def main():
         for name in ("monday", "tuesday"):
             print("session", name)
             system = "You watch a camera. Known facts:\n%s" % store.prompt()
-            agent = AgentNode(RuleModel(), system, "<timeline>\n{context}\n</timeline>", toolset=store.tools())
+            agent = AgentNode(RuleModel(), system, toolset=store.tools())
             run_session(name, video, agent, workdir)
         print("facts.json:", store.load())
     finally:

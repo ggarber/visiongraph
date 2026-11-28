@@ -120,7 +120,7 @@ def main():
                          send=[ContextUpdate, ToolResponse, AgentResult])
     planner = AgentNode(model, "You guard a house. If something moved, make sure the alarm system is armed, then "
                              "sound the alarm. If nothing moved, answer without calling a tool.",
-                        "What the camera saw, one line per chunk:\n{context}", toolset=alarm.tools,
+                        toolset=alarm.tools,
                         require_detection=False, max_turns=4)
     graph = Graph([
         link,                                                             # the client's chunks arrive here

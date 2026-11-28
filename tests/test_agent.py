@@ -6,6 +6,7 @@ import unittest
 from visiongraph import DetectionResult, Graph, MediaSegment, AgentResult, ToolResponse, VisionResult
 from visiongraph.data import ContextUpdate
 from visiongraph.agent import AgentNode, Tool, Toolset
+from visiongraph.agent.node import PROMPT_TEMPLATE
 from visiongraph.models import parse_tool_calls
 
 
@@ -28,7 +29,7 @@ class FakeModel:
 class AgentNodeTest(unittest.TestCase):
     def run_graph(self, llm, items, tools=()):
         out = []
-        node = AgentNode(llm, "system", "Timeline:\n{context}", Toolset(tools))
+        node = AgentNode(llm, "system", toolset=Toolset(tools))
         g = Graph([node])
         for t in (ContextUpdate, ToolResponse, AgentResult):
             g.subscribe(t, out.append)
@@ -56,6 +57,25 @@ class AgentNodeTest(unittest.TestCase):
         self.assertEqual((response.text, [c["name"] for c in response.tool_calls]), ("Done: the last turn only "
                          "repeated tool calls already made.", ["send_alert"]))
         self.assertEqual(sum(isinstance(o, ToolResponse) for o in out), 1)
+
+    def test_one_prompt_the_user_message_comes_from_the_context(self):
+        llm = FakeModel([("Nothing to do.", [])])
+        s0 = MediaSegment(0, "batch", 0.0, 10.0)
+        node, _ = self.run_graph(llm, [detection(s0)])
+        system, user = llm.prompts[0]
+        self.assertEqual(system, {"role": "system", "content": "system"})   # exactly the one prompt
+        self.assertEqual(user["content"], PROMPT_TEMPLATE.format(context=node.context.text()))
+        self.assertIn('<timeline>\n<detection start="00:00" end="00:10" mode="batch">person (p=0.90)</detection>\n'
+                      '</timeline>', user["content"])
+        self.assertNotIn("system", user["content"])
+
+    def test_custom_prompt_template(self):
+        llm = FakeModel([("Nothing to do.", [])])
+        node = AgentNode(llm, "system", prompt_template="Log:\n{context}\nAct.")
+        g = Graph([node])
+        g.push(detection(MediaSegment(0, "batch", 0.0, 10.0)))
+        g.close(5)
+        self.assertEqual(llm.prompts[0][1]["content"], "Log:\n%s\nAct." % node.context.text())
 
     def test_transcript_has_every_message_and_reply(self):
         alert = Tool("send_alert", "Alert", {"type": "object"}, lambda a: {"ok": True})

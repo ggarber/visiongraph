@@ -72,8 +72,7 @@ def main():
         camera,
         DetectionNode(MotionDetector(), Query(criteria={"movement": "the picture moves", "nothing": "a still picture"},
                                               targets=["movement"], threshold=0.1)),
-        AgentNode(RuleModel(), "You watch a camera. Call send_alert if something moved.",
-                  "What the camera saw:\n{context}", toolset=[alert]),
+        AgentNode(RuleModel(), "You watch a camera. Call send_alert if something moved.", toolset=[alert]),
     ])
     graph.subscribe(ContextUpdate, lambda u: print("context", u.line))
     graph.subscribe(ToolResponse, lambda r: print("tool   ", r.name, "->", r.result))

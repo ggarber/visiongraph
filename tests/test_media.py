@@ -153,7 +153,7 @@ class StreamSourceTest(unittest.TestCase):
                 return "a test pattern", {"prompt": 1, "new": 1, "s": 0.0}
 
         detections, visions = [], []
-        graph = Graph([detection_node(fps=1.0), VisionNode(FakeModel(), "system", "Describe.")])
+        graph = Graph([detection_node(fps=1.0), VisionNode(FakeModel(), "Describe.")])
         graph.subscribe(DetectionResult, detections.append)
         graph.subscribe(VisionResult, visions.append)
         seg = MediaSegment(0, "batch", 0.0, 12.0, path=self.path)

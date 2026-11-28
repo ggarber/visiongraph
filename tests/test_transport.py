@@ -93,7 +93,7 @@ def run_distributed(client_transport, server_transport):
     """Client: segments -> detections -> sent. Server: detections -> AgentNode -> AgentResult -> sent back."""
     llm = FakeModel()
     server_node = TransportNode(server_transport, server=True, send=[AgentResult, ContextUpdate])
-    llm_node = AgentNode(llm, "system", "Timeline:\n{context}")
+    llm_node = AgentNode(llm, "system")
     server = Graph([server_node, llm_node], name="server")
     client_node = TransportNode(client_transport, send=[DetectionResult, End])
     client = Graph([Detector(), client_node], name="client")

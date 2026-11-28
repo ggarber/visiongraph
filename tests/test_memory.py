@@ -65,11 +65,11 @@ class AgentMemoryTest(unittest.TestCase):
     def test_recall_goes_into_the_prompt(self):
         memory = ListMemory(["The person who visits daily is the postman.", "The garden gate squeaks."])
         model = ScriptedModel([("The postman again.", [])])
-        node = AgentNode(model, "system", "<timeline>\n{context}\n</timeline>", memory=memory, recall_k=1)
+        node = AgentNode(model, "system", memory=memory, recall_k=1)
         run(node)
         user = model.prompts[0][1]["content"]
-        self.assertTrue(user.startswith("<timeline>"))
-        self.assertIn('<memories>\n<memory time="2026-11-01T10:00:00+00:00">The person who visits daily is the '
+        self.assertTrue(user.startswith("Timeline of the video"))   # the default template
+        self.assertIn('</timeline>\n\nMemories from earlier sessions that may be relevant:\n<memories>\n<memory time="2026-11-01T10:00:00+00:00">The person who visits daily is the '
                       'postman.</memory>\n</memories>', user)
         self.assertNotIn("gate", user)                     # recall_k=1
         self.assertIn("person (p=0.90)", memory.queries[0])  # searched with the timeline
@@ -78,7 +78,7 @@ class AgentMemoryTest(unittest.TestCase):
     def test_memories_placeholder_in_the_template(self):
         memory = ListMemory(["A person delivered a parcel."])
         model = ScriptedModel([("ok", [])])
-        run(AgentNode(model, "system", "{memories}\nNow:\n{context}", memory=memory))
+        run(AgentNode(model, "system", prompt_template="{memories}\nNow:\n{context}", memory=memory))
         self.assertTrue(model.prompts[0][1]["content"].startswith("<memories>"))
 
     def test_tools_remember_and_recall(self):
@@ -117,7 +117,7 @@ class AgentMemoryTest(unittest.TestCase):
 
     def test_without_memory_nothing_changes(self):
         model = ScriptedModel([("ok", [])])
-        node = AgentNode(model, "system", "{context}")
+        node = AgentNode(model, "system", prompt_template="{context}")
         run(node)
         self.assertEqual(model.prompts[0][1]["content"],
                          '<detection start="00:00" end="00:04" mode="realtime">person (p=0.90)</detection>')

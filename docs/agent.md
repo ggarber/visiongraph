@@ -8,21 +8,31 @@ from visiongraph.models import HostedModel
 
 alert = Tool("send_alert", "Notify the owner.", {"type": "object", "properties": {"message": {"type": "string"}}},
              lambda args: {"sent": True})
-AgentNode(HostedModel(), "You watch a camera. Call send_alert if a person is there.",
-          "What the camera saw:\n{context}", toolset=[alert])
+AgentNode(HostedModel(), "You watch a camera. Call send_alert if a person is there.", toolset=[alert])
 ```
 
-`AgentNode(model, system_prompt, prompt_template="{context}", toolset=None, context=None, max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, memory=None, recall_k=5, memory_tools=True, remember_session=False)`
+`AgentNode(model, system_prompt, *, toolset=None, context=None, max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, memory=None, recall_k=5, memory_tools=True, remember_session=False, prompt_template=...)`
+
+- **One prompt.** `system_prompt` is the only prompt you write: what the agent is for, what to do and when to call which tool. It follows Pipecat's approach to its LLM step: one system instruction, and the conversation comes from the context. The user message is built from the [context](#context): the timeline inside `<timeline>`, after a short description of the tags, then the [memories](memory.md) when memory is on:
+
+        Timeline of the video, in time order. Each time window has a <detection> line (...)
+        <timeline>
+        <detection start="00:00" end="00:04" mode="realtime">person (p=0.91)</detection>
+        <perception start="00:00" end="00:04" mode="realtime">A man in a red coat rings the bell.</perception>
+        </timeline>
 
 - It **keeps the context**. For each segment it adds a `<detection>` line, then a `<perception>` line once the `VisionResult` arrives, or an `<error>` line if something went wrong. It publishes a `ContextUpdate` for each change.
 - On **`End`** (published by the graph when the stream ends, see [Concepts](concepts.md#lifecycle)) it runs the **tool loop** once:
-    1. The system prompt, then `prompt_template` filled with `{context}`, go to `model.chat(...)`.
+    1. The system message (the system prompt) and the user message (the timeline) go to `model.chat(...)`.
     2. Each tool call is published as `ToolRequest`, run, and published as `ToolResponse`; the result goes back to the model.
     3. This repeats for up to `max_turns`. The final answer is published as a `AgentResult` with its tool calls and stats.
 - A call already made with the same arguments isn't run again. Small models tend to repeat a call every turn.
 - With `require_detection` (the default), it only answers when some segment had a detection.
 - `thinking` is passed to the model on every turn (`None`: the model's default).
 - `memory`, `recall_k`, `memory_tools`, `remember_session`: what it keeps across sessions, see [Memory](memory.md).
+
+!!! note "Advanced: the user message's template"
+    The user message is `prompt_template` filled with `{context}` (the context's tagged lines) and `{memories}` (the `<memories>` block, or nothing; without the placeholder it goes after the timeline). The default is `PROMPT_TEMPLATE` in `visiongraph.agent.node`. Change it only to describe the timeline differently, e.g. `prompt_template="Log:\n{context}"`; instructions belong in the system prompt.
 
 ## Context
 
@@ -63,8 +73,8 @@ Two cheap, always-on records show the whole session as the planner saw it, for l
 - `context.history()` is everything the `Context` ever held, uncompacted, in the order it happened: `{"type": "line", "window", "start_s", "end_s", "text"}` per window (its latest lines, kept after they were folded into a summary) and `{"type": "compaction", "windows", "summary", "start_s", "end_s", "error"}` per compaction (if it failed, `summary` is `None` and `error` says why). It costs one short string per window.
 
 ```python
-node = AgentNode(model, "You watch a door.", "Timeline:\n{context}", tools,
-                 Context(llm_summarizer(model, "Summarize these observations."), compact_at=30))
+node = AgentNode(model, "You watch a door.", toolset=tools,
+                 context=Context(llm_summarizer(model, "Summarize these observations."), compact_at=30))
 ...  # run the graph
 for m in node.transcript:
     print(m["role"], m.get("name") or "", m["content"][:80])

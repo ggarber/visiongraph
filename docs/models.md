@@ -7,7 +7,7 @@ from visiongraph.models import HostedModel
 
 model = HostedModel()                                      # Qwen3.5-2B in this process
 graph = Graph([..., AgentNode(model, "You watch a camera.", toolset=[alert]),
-                    VisionNode(model, "You describe camera footage.", "What happens?")])
+                    VisionNode(model, "You describe camera footage: what happens?")])
 ```
 
 ## Model

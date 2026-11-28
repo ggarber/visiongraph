@@ -20,19 +20,21 @@ from visiongraph.agent import AgentNode
 from visiongraph.memory import ChromaMemory
 
 memory = ChromaMemory("memory/")      # a folder; ChromaMemory() keeps it in memory only
-agent = AgentNode(model, "You watch the front door.", "<timeline>\n{context}\n</timeline>",
+agent = AgentNode(model, "You watch the front door.",
                   memory=memory, recall_k=5, memory_tools=True, remember_session=True)
 ```
 
 `AgentNode(model, ..., memory=None, recall_k=5, memory_tools=True, remember_session=False, recall_chars=1500)`:
 
-- **Recall.** On `End`, before the tool loop, the node searches the memory with the timeline (its last `recall_chars` characters: the newest lines, or the whole timeline when it's short) and puts the `recall_k` best items in the user prompt, after the timeline, in the same tagged format:
+- **Recall.** On `End`, before the tool loop, the node searches the memory with the timeline (its last `recall_chars` characters: the newest lines, or the whole timeline when it's short) and puts the `recall_k` best items in the user message, after the timeline, in the same tagged format (the system prompt stays the one prompt you wrote):
 
     ```
+    Timeline of the video, in time order. Each time window has a <detection> line (...)
     <timeline>
     <detection start="00:04" end="00:08" mode="realtime">person (p=0.93)</detection>
     </timeline>
 
+    Memories from earlier sessions that may be relevant:
     <memories>
     <memory time="2026-11-27T09:02:11+00:00">The person who comes around 9 is the postman.</memory>
     <memory time="2026-11-26T18:40:03+00:00">Session answer: A delivery at the door. What happened: ...</memory>
@@ -148,7 +150,7 @@ class FactStore:
 
 store = FactStore("facts.json")
 agent = AgentNode(model, "You watch a camera. Known facts:\n" + store.prompt(),   # read when the session starts
-                  "<timeline>\n{context}\n</timeline>", toolset=store.tools())
+                  toolset=store.tools())
 ```
 
 - **Putting facts in the prompt:** here the known facts go in the system prompt when the node is built, once per session. For facts that change during a stream, a node of your own can add them to the [context](agent.md#context) (`agent.context.add(segment, text)` writes an `<observation>` line), or the model calls `get_fact` / `list_facts` itself.

@@ -44,8 +44,7 @@ def main():
         for name in ("monday", "tuesday"):
             print("session", name, "| memories stored:", len(memory))
             agent = AgentNode(RuleModel(), "You watch a camera. Remember what matters for later.",
-                              "<timeline>\n{context}\n</timeline>", memory=memory, recall_k=3,
-                              remember_session=True)
+                              memory=memory, recall_k=3, remember_session=True)
             run_session(name, video, agent, workdir)
             for item in agent.recalled:
                 print("  recalled (score %.2f): %s" % (item.score, item.text.replace("\n", " ")[:90]))

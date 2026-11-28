@@ -23,6 +23,19 @@ def _clean(text):
     return "\n".join(lines).strip()
 
 
+# The user message the AgentNode sends by default: the timeline (the context's tagged lines), with a short
+# description of the tags. The system prompt is the one prompt you write; this part comes from the context.
+PROMPT_TEMPLATE = (
+    "Timeline of the video, in time order. Each time window has a <detection> line (what the object "
+    "detector found) and, if something was found and described, a <perception> line (what happens); start "
+    "and end are mm:ss into the video, mode=\"batch\" windows were recorded earlier and mode=\"realtime\" "
+    "ones are live. <summary> covers older windows, <error> a window that couldn't be analysed.\n"
+    "<timeline>\n{context}\n</timeline>"
+)
+# Put before the <memories> block when the template has no {memories} placeholder.
+MEMORIES_INTRO = "Memories from earlier sessions that may be relevant:\n"
+
+
 def error_text(error):
     return "could not decode this segment" if isinstance(error.exception, ValueError) else "analysis failed"
 
@@ -31,11 +44,16 @@ class AgentNode(Node):
     """Adds one context line per segment: the detection, then (replacing it) the detection plus
     the vision result, or what went wrong (`error_text`). Publishes ContextUpdate for each.
 
-    On End it runs the tool loop once: the system prompt, then `prompt_template` with
-    {context}; each tool call is published as ToolRequest and ToolResponse (awaited, so
-    subscribers see each one as it happens), and the final answer as AgentResult. The handlers and
-    `respond()` are coroutines; the model and the tools are called synchronously. With `require_detection` (the default) it only answers when some segment had a
-    detection.
+    Prompts: one, `system_prompt`, which says what the agent is for and what to do. Like Pipecat's
+    LLM step (one `system_instruction`; the conversation comes from the context), the user message
+    is built from the context: `prompt_template` (keyword-only, advanced; default PROMPT_TEMPLATE)
+    filled with {context}, the timeline's tagged lines, and {memories} (see Memory).
+
+    On End it runs the tool loop once: the system message, then the user message; each tool call
+    is published as ToolRequest and ToolResponse (awaited, so subscribers see each one as it
+    happens), and the final answer as AgentResult. The handlers and `respond()` are coroutines; the
+    model and the tools are called synchronously. With `require_detection` (the default) it only
+    answers when some segment had a detection.
 
     Tools: `toolset` is a Toolset or an iterable of Tools (or None). The set is `node.tools` and can
     be changed at any time, from any thread, with node.tools.add / remove / update / clear: the tool
@@ -55,8 +73,9 @@ class AgentNode(Node):
 
     Memory: `memory` is a visiongraph.memory.Memory (e.g. ChromaMemory) kept across sessions, or None.
       - Recall: before the tool loop it searches the memory with the timeline (its last
-        `recall_chars` characters) and puts the `recall_k` best items in the user prompt as a
-        <memories> block: where the template has {memories}, else after the formatted prompt.
+        `recall_chars` characters) and puts the `recall_k` best items in the user message as a
+        <memories> block: where the template has {memories}, else after the timeline (with
+        MEMORIES_INTRO before it).
       - Tools (`memory_tools`): `remember(text)` stores a fact, `recall(query)` searches. They're
         added to `tools` unless a tool of that name is there already.
       - `remember_session`: once it has answered, it stores one item for the session (its answer
@@ -64,7 +83,7 @@ class AgentNode(Node):
         {kind: "session", time, graph}.
     Without a memory, nothing of this happens."""
 
-    def __init__(self, model, system_prompt, prompt_template="{context}", toolset=None, context=None,
+    def __init__(self, model, system_prompt, *, prompt_template=PROMPT_TEMPLATE, toolset=None, context=None,
                  max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, error_text=error_text,
                  memory=None, recall_k=5, memory_tools=True, remember_session=False, recall_chars=1500):
         self.model = model
@@ -165,7 +184,7 @@ class AgentNode(Node):
         memories = self._recall()
         prompt = self.prompt_template.format(context=self.context.text(), memories=memories)
         if memories and "{memories}" not in self.prompt_template:
-            prompt += "\n\n" + memories
+            prompt += "\n\n" + MEMORIES_INTRO + memories
         return prompt
 
     def _remember_session(self, result):

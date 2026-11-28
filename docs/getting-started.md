@@ -64,8 +64,7 @@ graph = Graph([
     camera,
     DetectionNode(MotionDetector(), Query(criteria={"movement": "the picture moves", "nothing": "a still picture"},
                                           targets=["movement"], threshold=0.1)),
-    AgentNode(RuleModel(), "You watch a camera. Call send_alert if something moved.",
-              "What the camera saw:\n{context}", toolset=[alert]),
+    AgentNode(RuleModel(), "You watch a camera. Call send_alert if something moved.", toolset=[alert]),
 ])
 graph.subscribe(ContextUpdate, lambda u: print("context", u.line))
 graph.subscribe(ToolResponse, lambda r: print("tool   ", r.name, "->", r.result))
@@ -93,7 +92,7 @@ What happened:
 
 1. The graph published `Begin`. The camera pushed each 4 s chunk as a `MediaSegment`.
 2. The `DetectionNode` decoded it into frames (`await segment.decode()`) and published a `DetectionResult`. The `AgentNode` turned it into a context line (`ContextUpdate`).
-3. `graph.close()` published `End`. The `AgentNode` ran its tool loop: the model called `send_alert`, then answered (`AgentResult`). Then the graph closed every node, which removed the camera's temporary files.
+3. `graph.close()` published `End`. The `AgentNode` ran its tool loop, with one prompt (its system prompt) and a user message built from the context, the `<timeline>` of those lines: the model called `send_alert`, then answered (`AgentResult`). Then the graph closed every node, which removed the camera's temporary files.
 
 ## Make it real
 
@@ -106,7 +105,7 @@ from visiongraph.models import HostedModel, OpenAIModel
 
 model = HostedModel()                    # Qwen/Qwen3.5-2B on cuda, mps or cpu
 model = OpenAIModel("gpt-4.1-mini")      # OPENAI_API_KEY from the environment, or api_key="..."
-AgentNode(model, "You watch a camera. Call send_alert if a person is there.", "...", toolset=[alert])
+AgentNode(model, "You watch a camera. Call send_alert if a person is there.", toolset=[alert])
 ```
 
 **A description of each chunk.** Add a `VisionNode` after the `AgentNode`, with the same model: the agent then reads what happened, not only what was detected.
@@ -114,8 +113,10 @@ AgentNode(model, "You watch a camera. Call send_alert if a person is there.", ".
 ```python
 from visiongraph.vision import VisionNode
 
-VisionNode(model, "You describe security camera footage briefly.", "What do the people do?")
+VisionNode(model, "You describe security camera footage briefly: what do the people do?")
 ```
+
+Each node takes **one prompt**, its system prompt, as Pipecat's LLM step does (one system instruction; the rest comes from the context). The user messages are built for you: the timeline for the `AgentNode`, the frames, time range and detection for the `VisionNode`.
 
 **A real detector.**
 

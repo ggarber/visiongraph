@@ -196,7 +196,8 @@ class VisionNodeTest(unittest.TestCase):
     def test_describes_detected_clips_through_the_model(self):
         model = FakeDescriber()
         out = []
-        g = Graph([VisionNode(model, "sys", "Describe.", max_frames=4, max_new_tokens={"batch": 50, "realtime": 20})])
+        g = Graph([VisionNode(model, "Describe what people do.", max_frames=4,
+                              max_new_tokens={"batch": 50, "realtime": 20})])
         g.subscribe(VisionResult, out.append)
         seg = MediaSegment(0, "batch", 0.0, 8.0)
         clip = VideoClip(frames(8), list(range(8)), 8.0, 1.0)
@@ -205,11 +206,27 @@ class VisionNodeTest(unittest.TestCase):
         g.close(5)
         self.assertEqual([v.text for v in out], ["4 frames at 0.5 fps"])   # only the detected one
         messages, _, max_new = model.calls[0]
-        self.assertEqual(messages[0], {"role": "system", "content": "sys"})
-        self.assertEqual(messages[1]["content"][0], {"type": "video"})
-        self.assertIn("Describe.", messages[1]["content"][1]["text"])
+        # one prompt: the system message; the user message is the video and what is known about the clip
+        self.assertEqual(messages[0], {"role": "system", "content": "Describe what people do."})
+        self.assertEqual(messages[1]["content"], [
+            {"type": "video"},
+            {"type": "text", "text": "This clip is 00:00-00:08 of a longer recording (recorded earlier, not live).\n"
+                                     "An object detector checked this clip:\nDetected in a 8.0s clip: person (p=0.90)."}])
         self.assertEqual(max_new, 50)
         self.assertIn("vision_s", seg.timings)
+
+    def test_custom_templates(self):
+        model = FakeDescriber()
+        g = Graph([VisionNode(model, "Describe.", prompt_template="[{segment}] {detection_summary} Go.",
+                              segment_template="{start}-{end} {mode_hint}", mode_hints={"realtime": "LIVE"})])
+        seg = MediaSegment(0, "realtime", 4.0, 8.0)
+        clip = VideoClip(frames(4), list(range(4)), 4.0, 1.0)
+        g.push(DetectionResult(True, 0.9, {"dog": 0.9}, ["dog"], {}, 4.0, segment=seg, clip=clip))
+        g.close(5)
+        messages = model.calls[0][0]
+        self.assertEqual(messages[0]["content"], "Describe.")
+        self.assertEqual(messages[1]["content"][1]["text"],
+                         "[00:04-00:08 LIVE] Detected in a 4.0s clip: dog (p=0.90). Go.")
 
 
 if __name__ == "__main__":

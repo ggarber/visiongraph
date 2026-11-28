@@ -53,7 +53,7 @@ def main():
     link = TransportNode("ws://%s:%d" % (args.host, args.port), server=True,
                          send=[ContextUpdate, ToolResponse, AgentResult])        # results go back to the client
     planner = AgentNode(model, "You watch a camera. Call send_alert if something was detected.",
-                        "What the camera saw, one line per chunk:\n{context}", toolset=[alert],
+                        toolset=[alert],
                         require_detection=False)   # answer even when nothing was detected
     graph = Graph([link, planner], name="server")     # received detections reach the AgentNode's context
     print("server  listening on ws://%s:%d" % (args.host, args.port), flush=True)
