@@ -34,7 +34,7 @@ nav:
       - AgentNode:
           - "AgentNode, Context, Tools": agent.md
           - Memory: memory.md
-      - Notifications: notify.md
+          - Notifications: notify.md
   - Models: models.md
   - Tracing: tracing.md
   - Examples: examples.md

@@ -143,3 +143,7 @@ node.tools.add(Tool("check_badge", "Check a badge number.",
 ```
 
 The model is offered `check_badge` first. After a valid badge, its next turn offers `open_gate` instead.
+
+### Alerts from tools
+
+A tool that alerts someone, such as a `send_alert` tool, should send through one `Notifier` per video. The throttle then applies to every channel: at most N alerts, and no near-duplicates. See [Notifications](notify.md).

@@ -47,7 +47,7 @@ Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Start with [Getting started
 | [VisionNode](vision.md) | `VisionNode(model, ...)` and its prompts |
 | [AgentNode](agent.md) | `AgentNode(model, ...)`: its [context](agent.md#context) (compaction, transcript) and [tools](agent.md#tools) |
 | [Memory](memory.md) | what the AgentNode keeps across sessions: `ChromaMemory`, recall into the prompt, `remember` / `recall` tools, memory with your own tools |
-| [Notifications](notify.md) | `Notifier`, throttling, channels |
+| [Notifications](notify.md) | part of AgentNode: `Notifier`, throttling, channels, for the alerts its tools send |
 | [Models](models.md) | `Model`, `HostedModel`, `OpenAIModel`, credentials |
 | [Tracing](tracing.md) | `TRACE=1`: log every item and every node that handles it |
 | [Examples](examples.md) | runnable examples |

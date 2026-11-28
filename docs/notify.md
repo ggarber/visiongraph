@@ -1,6 +1,6 @@
 # Notifications
 
-`visiongraph.notify` throttles what an agent sends and fans it out to channels. Tools that alert someone (like a `send_alert` tool) should go through one `Notifier` per video, so the throttle applies to every channel.
+Part of the [AgentNode](agent.md): the alerts its [tools](agent.md#tools) send. `visiongraph.notify` throttles what an agent sends and fans it out to channels. Tools that alert someone (like a `send_alert` tool) should go through one `Notifier` per video, so the throttle applies to every channel.
 
 ```python
 from visiongraph.notify import CallbackChannel, Notifier, WebhookChannel
