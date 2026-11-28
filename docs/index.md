@@ -1,6 +1,71 @@
-# VisionGraph
+---
+hide:
+  - navigation
+  - toc
+---
 
-**Agents that watch video.** VisionGraph detects what's in a stream, describes what happens, keeps a running context, and acts with tools. It does all of this as a graph of small nodes that pass data to each other over pub/sub.
+<div class="vg-hero" markdown>
+
+# Vision<span class="vg-accent">Graph</span>
+
+<p class="vg-tagline">Agents that watch video. Detect what's in a stream, describe what happens, keep a running context and act with tools, as a small graph of nodes.</p>
+
+[Get started](getting-started.md){ .md-button .md-button--primary }
+[Examples](examples.md){ .md-button }
+[GitHub](https://github.com/ggarber/claudecam/tree/main/visiongraph){ .md-button }
+
+</div>
+
+```python
+graph = Graph([
+    MediaSource(),                                   # the camera, in 4 s segments
+    DetectionNode(YoloDetector(), Query(...)),       # cheap check on every segment
+    AgentNode(model, "You watch a camera. ..."),     # timeline, tools, the answer
+    VisionNode(model, "Describe what happens."),     # only where something was found
+])
+```
+
+<div class="grid cards" markdown>
+
+-   :material-video-outline:{ .lg } **Live or recorded**
+
+    ---
+
+    Feed it a camera or a fragmented MP4 while it arrives: segments are analysed before the stream ends.
+
+-   :material-filter-variant:{ .lg } **Cheap first**
+
+    ---
+
+    A small detector looks at every segment; the model only describes the ones where something was found.
+
+-   :material-chip:{ .lg } **Local or hosted models**
+
+    ---
+
+    Laya or YOLO and Qwen3.5 (`HostedModel`) on a GPU, Apple Silicon or the CPU, or OpenAI for detection and the model.
+
+-   :material-robot-outline:{ .lg } **Agents with tools and memory**
+
+    ---
+
+    The `AgentNode` keeps a tagged timeline, calls tools, sends throttled alerts and remembers across sessions.
+
+-   :material-lan-connect:{ .lg } **Camera to server**
+
+    ---
+
+    `visiongraph-client ws://server:8765` records the camera and sends the seconds around each detection.
+
+-   :material-puzzle-outline:{ .lg } **Small and hackable**
+
+    ---
+
+    About 2,500 lines. Detectors, models, memory and tools are small interfaces you can swap.
+
+</div>
+
+## How it fits together
 
 ```
 media ──► MediaSource /  ──► DetectionNode ──► AgentNode ◄── VisionNode
@@ -8,12 +73,6 @@ media ──► MediaSource /  ──► DetectionNode ──► AgentNode ◄�
           (segments)          segment.decode(),  tool loop)   only when detected)
                               then labels)            model ──────┘ (one Model serves both)
 ```
-
-- **Live or recorded.** Feed it a fragmented MP4 while it arrives and segments are analysed before the stream ends. A regular mp4 is cut by time once it's complete.
-- **Cheap first.** A small detector looks at every segment. The model only describes segments where something was found.
-- **Local or hosted models.** [Laya](https://pypi.org/project/laya/) or YOLO for detection and Qwen3.5 (`HostedModel`) for vision and tool calling, on a GPU, Apple Silicon or the CPU. Or OpenAI, for both detection (`OpenAIDetector`) and the model (`OpenAIModel`).
-- **Camera to server in one command.** `visiongraph-client ws://server:8765` records the camera in 4 s chunks, and sends the seconds before and after a person appears. See [the default client](client.md).
-- **Small and hackable.** About 2,500 lines. Detectors, models and tools are small interfaces you can swap.
 
 VisionGraph only moves events between nodes. It knows nothing about HTTP, sessions or where the media comes from: your app builds a graph, feeds it media, and subscribes to the data it cares about.
 
