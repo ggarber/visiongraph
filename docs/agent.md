@@ -1,6 +1,6 @@
 # AgentNode
 
-The `AgentNode` is the planner. It keeps the [context](#context) of the stream, one tagged line per kind of observation and window, and when the stream ends it asks its [model](models.md) what to do, calling [tools](#tools).
+The `AgentNode` is the planner. It keeps the [context](#context) of the stream, one tagged line per kind of observation and window, and when the stream ends it asks its [model](models.md) what to do, calling [tools](#tools). With a [memory](memory.md) it also remembers across sessions.
 
 ```python
 from visiongraph.agent import AgentNode, Tool
@@ -12,7 +12,7 @@ AgentNode(HostedModel(), "You watch a camera. Call send_alert if a person is the
           "What the camera saw:\n{context}", toolset=[alert])
 ```
 
-`AgentNode(model, system_prompt, prompt_template="{context}", toolset=None, context=None, max_turns=4, max_new_tokens=300, thinking=None, require_detection=True)`
+`AgentNode(model, system_prompt, prompt_template="{context}", toolset=None, context=None, max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, memory=None, recall_k=5, memory_tools=True, remember_session=False)`
 
 - It **keeps the context**. For each segment it adds a `<detection>` line, then a `<perception>` line once the `VisionResult` arrives, or an `<error>` line if something went wrong. It publishes a `ContextUpdate` for each change.
 - On **`End`** (published by the graph when the stream ends, see [Concepts](concepts.md#lifecycle)) it runs the **tool loop** once:
@@ -22,6 +22,7 @@ AgentNode(HostedModel(), "You watch a camera. Call send_alert if a person is the
 - A call already made with the same arguments isn't run again. Small models tend to repeat a call every turn.
 - With `require_detection` (the default), it only answers when some segment had a detection.
 - `thinking` is passed to the model on every turn (`None`: the model's default).
+- `memory`, `recall_k`, `memory_tools`, `remember_session`: what it keeps across sessions, see [Memory](memory.md).
 
 ## Context
 

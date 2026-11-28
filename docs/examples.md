@@ -1,6 +1,6 @@
 # Examples
 
-The examples are in [`examples/`](https://github.com/ggarber/claudecam/tree/main/visiongraph/examples), one folder each. [`getting_started/agent.py`](getting-started.md) runs in one process, without a GPU or an API key. Every other folder has a **`server.py`** that runs the agent's analysis and a **`client.py`** that records the camera, or a file with `--source video.mp4`, and sends it over a WebSocket. Start the server first:
+The examples are in [`examples/`](https://github.com/ggarber/claudecam/tree/main/visiongraph/examples), one folder each. [`getting_started/agent.py`](getting-started.md) and [`memory/`](#memory) run in one process, without a GPU or an API key. Every other folder has a **`server.py`** that runs the agent's analysis and a **`client.py`** that records the camera, or a file with `--source video.mp4`, and sends it over a WebSocket. Start the server first:
 
 ```bash
 pip install "visiongraph[ws]"
@@ -124,3 +124,20 @@ server  answer     Done: arm, sound_alarm.
 ```
 
 No model is needed by default: a rule-based stand-in for a model uses only the tools it's offered on each turn. `--llm hosted` plans with Qwen3.5 instead, `--llm openai` with OpenAI.
+
+## memory
+
+Two sessions in one process, without a GPU or an API key: the second remembers the first. See [Memory](memory.md).
+
+```bash
+pip install "visiongraph[memory]"
+python examples/memory/vector.py      # ChromaMemory: recall into <memories>, the remember tool, remember_session
+python examples/memory/facts.py       # memory with tools only: a JSON file of facts
+```
+
+```
+session tuesday | memories stored: 2
+  answer  Movement again; 2 memories recalled.
+  recalled (score 0.83): Session answer: Noted for next time. What happened: <detection start="00:00" ...
+  recalled (score 0.29): Movement in the second half of the video means the test pattern.
+```

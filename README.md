@@ -18,6 +18,7 @@ pip install "visiongraph[laya,qwen]"    # + local detection (Laya) and Qwen3.5 (
 pip install "visiongraph[http]"         # + OpenAIModel, OpenAIDetector and WebhookChannel
 pip install "visiongraph[ws]"           # + TransportNode over WebSocket (two machines)
 pip install "visiongraph[yolo]"         # + YoloDetector (OpenCV, no PyTorch)
+pip install "visiongraph[memory]"       # + ChromaMemory (memory across sessions, in-process vector store)
 ```
 
 Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Until it's on PyPI, install from this folder: `pip install -e "./visiongraph[laya,qwen]"`.
@@ -57,6 +58,7 @@ Graph (one dispatch thread, running an asyncio loop):
 | `models/` | `Model` interface (`chat`, `generate`, `describe`), shared by the VisionNode and the AgentNode. `HostedModel`: Qwen3.5 with transformers in this process, with its `<tool_call>` parser. `OpenAIModel`: OpenAI chat completions, or any compatible server |
 | `vision/` | `VisionNode(model, ...)`: describes the segments where something was detected |
 | `agent/` | `AgentNode(model, ...)`: keeps the context and, at the end, runs the tool loop. `Context`: tagged lines per window, compacted into a running summary (`llm_summarizer`). `Tool` / `Toolset` |
+| `memory/` | `Memory` interface (`add`, `search`, `clear`) and `ChromaMemory` (Chroma in-process, persistent in a folder): what an `AgentNode` keeps across sessions |
 | `transport/` | `TransportNode`: one graph in two processes, over a WebSocket |
 | `client.py` | `Client` and the `visiongraph-client` command: MediaSource ► RingBuffer ► ObjectDetectionNode ► TransportNode |
 | `notify.py` | `Notifier`: throttles what an agent sends (at most N per video, no near-duplicates) and fans it out to channels (`WebhookChannel`, `CallbackChannel`) |
@@ -65,6 +67,10 @@ Graph (one dispatch thread, running an asyncio loop):
 ## Models and credentials
 
 The `VisionNode` and the `AgentNode` both take a `model`, and one instance can serve both: `HostedModel()` (Qwen3.5 in this process) or `OpenAIModel("gpt-4.1-mini")`. External providers follow one rule: **constructor arguments win, then environment variables** (`OPENAI_API_KEY`, `OPENAI_BASE_URL`). Keys are never logged. See [docs/models.md](docs/models.md).
+
+## Memory
+
+`AgentNode(model, ..., memory=ChromaMemory("memory/"))` keeps what it learns across sessions in [Chroma](https://www.trychroma.com), an open-source vector database running in-process (`pip install "visiongraph[memory]"`, no server or API key). Before it answers, the best matches for the session's timeline go into its prompt as `<memories>`; the model gets `remember` and `recall` tools; `remember_session=True` stores each session. Any store can implement `Memory`, or you can build memory from plain tools. See [docs/memory.md](docs/memory.md) and `examples/memory/`.
 
 ## One process
 
@@ -110,10 +116,11 @@ graph.close()               # End: the agent answers; then the nodes and the sou
 - [`distributed/`](examples/distributed/): the client detects objects and sends only the detections; the server plans with them (a rule, `--llm hosted` or `--llm openai`).
 - [`occupancy/`](examples/occupancy/): the client sends its YOLO detections with their boxes; the server counts people per chunk, alerts over a limit and answers with the totals.
 - [`dynamic_tools/`](examples/dynamic_tools/): a planner whose tools change while it runs.
+- [`memory/`](examples/memory/): two sessions in one process, the second recalls the first: with `ChromaMemory` (`vector.py`) or with tools over a JSON file (`facts.py`).
 
 ## Documentation
 
-The full docs are Markdown in [`docs/`](docs/index.md): getting started, concepts, data, Input and Output (camera, stream, transport, the default client), the nodes (detection, VisionNode, AgentNode with its context and tools, notifications), models, examples and an API reference generated from the docstrings. They build into an HTML site with [MkDocs](https://www.mkdocs.org/):
+The full docs are Markdown in [`docs/`](docs/index.md): getting started, concepts, data, Input and Output (camera, stream, transport, the default client), the nodes (detection, VisionNode, AgentNode with its context, tools and memory, notifications), models, examples and an API reference generated from the docstrings. They build into an HTML site with [MkDocs](https://www.mkdocs.org/):
 
 ```bash
 make docs          # HTML into site/   (uv run --group docs mkdocs build --strict)

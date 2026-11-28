@@ -3,12 +3,13 @@
 import json
 import logging
 import time
+from datetime import datetime, timezone
 
 from ..data import (ContextUpdate, DetectionResult, End, Error, AgentResult, ToolRequest, ToolResponse,
                     VisionResult)
 from ..graph import Node
-from .context import Context
-from .tools import Toolset
+from .context import Context, _escape
+from .tools import Tool, Toolset
 
 log = logging.getLogger(__name__)
 
@@ -50,10 +51,22 @@ class AgentNode(Node):
                      made, so the loop stopped without running them
       {"role": "tool", "turn", "tool_call_id", "name", "content"}  the result as sent (JSON text)
     Together with `context.history()` (every context line, also those compacted since) it is the
-    whole session as the planner saw it."""
+    whole session as the planner saw it.
+
+    Memory: `memory` is a visiongraph.memory.Memory (e.g. ChromaMemory) kept across sessions, or None.
+      - Recall: before the tool loop it searches the memory with the timeline (its last
+        `recall_chars` characters) and puts the `recall_k` best items in the user prompt as a
+        <memories> block: where the template has {memories}, else after the formatted prompt.
+      - Tools (`memory_tools`): `remember(text)` stores a fact, `recall(query)` searches. They're
+        added to `tools` unless a tool of that name is there already.
+      - `remember_session`: once it has answered, it stores one item for the session (its answer
+        and the timeline: its summary and recent lines, cut at 2,000 characters) with metadata
+        {kind: "session", time, graph}.
+    Without a memory, nothing of this happens."""
 
     def __init__(self, model, system_prompt, prompt_template="{context}", toolset=None, context=None,
-                 max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, error_text=error_text):
+                 max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, error_text=error_text,
+                 memory=None, recall_k=5, memory_tools=True, remember_session=False, recall_chars=1500):
         self.model = model
         self.system_prompt = system_prompt
         self.prompt_template = prompt_template
@@ -66,6 +79,15 @@ class AgentNode(Node):
         self.error_text = error_text
         self.detected = False
         self.transcript = None
+        self.memory = memory
+        self.recall_k = recall_k
+        self.remember_session = remember_session
+        self.recall_chars = recall_chars
+        self.recalled = []   # the MemoryItems put in the last prompt
+        if memory is not None and memory_tools:
+            for tool in self._memory_tools():
+                if tool.name not in self.tools:
+                    self.tools.add(tool)
 
     def setup(self):
         self.subscribe(DetectionResult, self.on_detection)
@@ -90,7 +112,71 @@ class AgentNode(Node):
     async def on_end(self, _):
         if self.require_detection and not self.detected:
             return
-        await self.publish(await self.respond())
+        result = await self.respond()
+        if self.memory is not None and self.remember_session:
+            self._remember_session(result)
+        await self.publish(result)
+
+    # -- memory ------------------------------------------------------------------
+    @staticmethod
+    def _now():
+        return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def _memory_tools(self):
+        def remember(args):
+            text = str(args.get("text") or "").strip()
+            if not text:
+                return {"error": "nothing to remember: pass text"}
+            return {"remembered": True, "id": self.memory.add(text, {"kind": "fact", "time": self._now()})}
+
+        def recall(args):
+            items = self.memory.search(str(args.get("query") or ""), int(args.get("k") or self.recall_k))
+            return {"memories": [{"text": i.text, "score": i.score, "time": i.metadata.get("time")} for i in items]}
+
+        return [
+            Tool("remember", "Store a fact worth knowing in later sessions (one sentence).",
+                 {"type": "object", "properties": {"text": {"type": "string", "description": "The fact."}},
+                  "required": ["text"]}, remember),
+            Tool("recall", "Search what was remembered in earlier sessions.",
+                 {"type": "object", "properties": {"query": {"type": "string", "description": "What to look for."}},
+                  "required": ["query"]}, recall),
+        ]
+
+    def _recall(self):
+        """The <memories> block for the prompt ("" when there is nothing to recall)."""
+        self.recalled = []
+        if self.memory is None or self.recall_k <= 0:
+            return ""
+        query = self.context.text()[-self.recall_chars:]
+        try:
+            self.recalled = self.memory.search(query, self.recall_k) if query.strip() else []
+        except Exception:
+            log.exception("Memory search failed; answering without memories")
+        if not self.recalled:
+            return ""
+        lines = []
+        for item in self.recalled:
+            when = item.metadata.get("time")
+            attrs = (' time="%s"' % _escape(when)) if when else ""
+            lines.append("<memory%s>%s</memory>" % (attrs, _escape(item.text)))
+        return "<memories>\n%s\n</memories>" % "\n".join(lines)
+
+    def _user_prompt(self):
+        memories = self._recall()
+        prompt = self.prompt_template.format(context=self.context.text(), memories=memories)
+        if memories and "{memories}" not in self.prompt_template:
+            prompt += "\n\n" + memories
+        return prompt
+
+    def _remember_session(self, result):
+        timeline = self.context.text()   # the summary of compacted windows, then the recent lines
+        text = "Session answer: %s\nWhat happened: %s" % (result.text, timeline)
+        if len(text) > 2000:
+            text = text[:2000] + " ..."
+        try:
+            self.memory.add(text, {"kind": "session", "time": self._now(), "graph": getattr(self.graph, "name", "")})
+        except Exception:
+            log.exception("Could not remember the session")
 
     @property
     def toolset(self):
@@ -102,7 +188,7 @@ class AgentNode(Node):
         is dispatched as it happens; returns the AgentResult."""
         started = time.monotonic()
         messages = [{"role": "system", "content": self.system_prompt},
-                    {"role": "user", "content": self.prompt_template.format(context=self.context.text())}]
+                    {"role": "user", "content": self._user_prompt()}]
         calls = []
         done = set()  # (name, arguments) already run: small models tend to repeat a call every turn
         summary = ""

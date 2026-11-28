@@ -38,9 +38,9 @@ for it before moving on (`MediaSegment.decode` does this).
 
 A handler that raises doesn't stop the graph: an `Error` is published instead.
 
-Lifecycle: Begin -> items -> End -> close(). The graph publishes `Begin` once, before anything
-else. `end()` publishes `End` once, after everything queued so far, and waits for it; the graph
-keeps handling later items. `close()` ends the stream if it wasn't, waits, then releases: the
+Lifecycle: Begin -> items -> End -> close(). The graph publishes `Begin` once, right before the first
+item it handles (so subscribers added after Graph(...) see it). `end()` publishes `End` once,
+after everything queued so far, and waits for it; the graph keeps handling later items. `close()` ends the stream if it wasn't, waits, then releases: the
 on_close callbacks and every node's `close()`, in reverse node order, so nothing the graph
 created is left on disk. `cancel()` drops what's queued and releases too. Only the graph
 publishes Begin and End: pushing or publishing them raises TypeError.
@@ -325,8 +325,7 @@ class Graph:
                                (time.monotonic() - started) * 1000)
 
     async def _main(self):
-        if not self._cancelled:
-            await self._dispatch(self.begin, "the graph")
+        began = False
         while True:
             data = await self._queue.get()
             if data is _STOP:
@@ -334,6 +333,11 @@ class Graph:
             if isinstance(data, _Mark):
                 data.event.set()
             elif not self._cancelled:
+                if not began:
+                    # Begin goes right before the first item (End included), not when the graph is
+                    # built: subscribers added after Graph(...) and before the first push see it.
+                    began = True
+                    await self._dispatch(self.begin, "the graph")
                 await self._dispatch(data, "the graph" if isinstance(data, End) else "queue")
 
     def _run(self):

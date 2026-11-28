@@ -47,7 +47,7 @@ class Describe(Node):
 
 **`Begin` → items → `End` → `close()`.**
 
-- **`Begin`**: the graph publishes it once, before anything else, so nodes can set up per stream. It carries the graph's name and the start time (`graph`, `started_at`).
+- **`Begin`**: the graph publishes it once, right before the first item it handles (so subscribers added after `Graph(...)` still see it), so nodes can set up per stream. It carries the graph's name and the start time (`graph`, `started_at`).
 - **Items**: whatever is pushed (segments from a source, data from a peer) and published.
 - **`End`**: `graph.end()` publishes it once, after everything queued before it, and waits until it and everything before it has been handled. The `AgentNode` answers, a `RingBuffer` lets go of its files, a node of your own finishes. The graph keeps running: items pushed after `end()` (e.g. a server's answer arriving over a [TransportNode](transport.md)) are still handled.
 - **`close()`**: ends the stream if `end()` wasn't called, waits, then **releases** the graph: the `on_close` callbacks (e.g. a `StreamSource`'s folder), then every node's `close()`, in **reverse node order**. A failing `close()` is logged and the others still run. Afterwards nothing the graph created is left on disk. Calling it again does nothing; items pushed after it are dropped.

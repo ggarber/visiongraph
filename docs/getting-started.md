@@ -13,6 +13,7 @@ pip install "visiongraph[qwen]"  # HostedModel: Qwen3.5 in this process (GPU, Ap
 pip install "visiongraph[http]"  # OpenAIModel and OpenAIDetector
 pip install "visiongraph[laya]"  # LayaDetector
 pip install "visiongraph[yolo]"  # YoloDetector (OpenCV, no PyTorch)
+pip install "visiongraph[memory]"  # ChromaMemory: memory across sessions
 ```
 
 ## A first agent
@@ -132,6 +133,7 @@ DetectionNode(YoloDetector(), query)            # YOLO on the CPU; labels are CO
 ## Next steps
 
 - [Nodes](detection.md): detection, vision, the [AgentNode](agent.md) (its context and tools) and notifications.
+- [Memory](memory.md): what the agent keeps across sessions, with a vector store (`ChromaMemory`) or tools of your own.
 - [Models](models.md): `HostedModel`, `OpenAIModel` and credentials.
 - [Input and Output](camera.md): the camera, streams and ring buffers, and the [transport](transport.md) that splits an agent between a camera and a server.
 - [Examples](examples.md): client and server pairs to run.

@@ -31,7 +31,9 @@ nav:
   - Nodes:
       - Detection: detection.md
       - VisionNode: vision.md
-      - AgentNode: agent.md
+      - AgentNode:
+          - "AgentNode, Context, Tools": agent.md
+          - Memory: memory.md
       - Notifications: notify.md
   - Models: models.md
   - Tracing: tracing.md

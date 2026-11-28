@@ -25,6 +25,7 @@ pip install "visiongraph[laya,qwen]"    # + local detection (Laya) and Qwen3.5 (
 pip install "visiongraph[http]"         # + OpenAIModel, OpenAIDetector and WebhookChannel
 pip install "visiongraph[ws]"           # + TransportNode over WebSocket (two machines)
 pip install "visiongraph[yolo]"         # + YoloDetector (OpenCV, no PyTorch)
+pip install "visiongraph[memory]"       # + ChromaMemory (memory across sessions, in-process vector store)
 ```
 
 Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Start with [Getting started](getting-started.md): a whole agent that runs without a GPU or an API key.
@@ -45,6 +46,7 @@ Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Start with [Getting started
 | [Detection](detection.md) | `DetectionNode`, `ObjectDetectionNode`; `LayaDetector`, `YoloDetector`, `OpenAIDetector`, writing your own |
 | [VisionNode](vision.md) | `VisionNode(model, ...)` and its prompts |
 | [AgentNode](agent.md) | `AgentNode(model, ...)`: its [context](agent.md#context) (compaction, transcript) and [tools](agent.md#tools) |
+| [Memory](memory.md) | what the AgentNode keeps across sessions: `ChromaMemory`, recall into the prompt, `remember` / `recall` tools, memory with your own tools |
 | [Notifications](notify.md) | `Notifier`, throttling, channels |
 | [Models](models.md) | `Model`, `HostedModel`, `OpenAIModel`, credentials |
 | [Tracing](tracing.md) | `TRACE=1`: log every item and every node that handles it |

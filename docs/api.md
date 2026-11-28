@@ -16,6 +16,8 @@ Generated from the docstrings.
 
 ::: visiongraph.agent
 
+::: visiongraph.memory
+
 ::: visiongraph.notify
 
 ::: visiongraph.transport

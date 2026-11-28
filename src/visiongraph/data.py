@@ -205,7 +205,7 @@ class AgentResult(Event):
 
 @dataclass(eq=False)
 class Begin(Event):
-    """The stream starts. Published by the Graph only, once, before anything else (nodes can set
+    """The stream starts. Published by the Graph only, once, right before the first item it handles (nodes can set
     up per stream). `graph` is the graph's name; `started_at` the wall-clock time (time.time())."""
     graph: str = ""
     started_at: float = 0.0

@@ -22,7 +22,8 @@ qwen = ["torch>=2.4", "torchvision>=0.19", "transformers>=5.0", "accelerate>=1.0
 http = ["httpx>=0.27"]   # OpenAIModel, OpenAIDetector, WebhookChannel
 ws = ["websockets>=13"]   # TransportNode over WebSocket
 yolo = ["opencv-python-headless>=4.5,<5", "numpy>=1.21"]   # YoloDetector (OpenCV DNN, no PyTorch)
-all = ["visiongraph[laya,qwen,http,ws,yolo]"]
+memory = ["chromadb>=1.0"]   # ChromaMemory (in-process vector store, default local embeddings)
+all = ["visiongraph[laya,qwen,http,ws,yolo,memory]"]
 
 [project.scripts]
 visiongraph-client = "visiongraph.client:main"
