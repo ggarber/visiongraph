@@ -13,6 +13,7 @@ The client runs until Ctrl-C, `--duration S`, or the end of its `--source` file.
 | example | client | server |
 |---|---|---|
 | `basic_agent` | sends every chunk | the four parts of an agent: transport in, detection (YOLO), vision and the agent (Qwen or OpenAI) |
+| `adaptive_vision` | sends every chunk | the agent has a tool that changes the VisionNode's system prompt during the stream |
 | `print_detections` | sends every chunk | its own detector and node, no model |
 | `alert_on_person` | the [default client](client.md): YOLO, then the video around each person | Laya + Qwen (or OpenAI): detect, describe, alert |
 | `distributed` | detects, and sends only the detections | plans with the detections in its context |
@@ -50,6 +51,38 @@ server   context  <detection start="00:04" end="00:08" mode="realtime">person (p
 ...
 server   answer   A person in a light blue shirt and black pants was first seen … around the 4-second mark, …
 ```
+
+## adaptive_vision
+
+The agent decides what the vision model looks for. The AgentNode has a `set_vision_focus(instructions)` tool that replaces the VisionNode's system prompt while the stream runs:
+
+```
+TransportNode ─► DetectionNode ─► AgentNode ─► PlanOnDetection ─► VisionNode
+                  YOLO: person, car     │  set_vision_focus(...)      ▲  reads its prompt
+                                        └─────────────────────────────┘  on every window
+```
+
+- **Starting point:** the VisionNode starts with a generic prompt ("describe what happens").
+- **Planning during the stream:** `PlanOnDetection`, a small node of the example, calls `await agent.respond()` as soon as something is detected (at most every 10 s), instead of waiting for the end of the stream.
+- **Changing the focus:** the agent can then call `set_vision_focus`, whose function sets `vision.system_prompt`. The node sits before the VisionNode, so the new focus already applies to the window that triggered it.
+- **At the end:** the agent summarizes, as usual.
+
+```bash
+pip install "visiongraph[ws,yolo,qwen]"
+python examples/adaptive_vision/server.py                   # Qwen3.5-2B; --model rules needs no GPU, --model openai
+python examples/adaptive_vision/client.py --source video.mp4
+```
+
+With Qwen3.5-2B on a hallway clip, the agent chose its own focus at the first person, and the descriptions followed it:
+
+```
+vision focus  -> Describe the person: what they are wearing, what they are carrying, and what they are doing.
+<perception start="00:04" end="00:08" mode="realtime">A person wearing a light blue t-shirt and black pants … carrying a white rectangular object…</perception>
+<perception start="00:12" end="00:16" mode="realtime">A person wearing a white t-shirt and black leggings is seen carrying a blue pillow…</perception>
+agent         -> The video begins with no activity, but a person wearing a light blue t-shirt … appears around the 4-second mark…
+```
+
+The same pattern works for any setting a tool can change on another node, such as the detector's labels or the vision model's frame count.
 
 ## print_detections
 

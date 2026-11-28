@@ -154,6 +154,10 @@ node.tools.add(Tool("check_badge", "Check a badge number.",
 
 The model is offered `check_badge` first. After a valid badge, its next turn offers `open_gate` instead.
 
+### Tools that change other nodes
+
+A tool's function can change any node it can reach, for example the VisionNode's `system_prompt`, so the agent decides what the vision model looks for. To let tools act during the stream rather than only at the end, call `await agent.respond()` from a node of your own, e.g. on each detection. See [`examples/adaptive_vision`](examples.md#adaptive_vision).
+
 ### Alerts from tools
 
 A tool that alerts someone, such as a `send_alert` tool, should send through one `Notifier` per video. The throttle then applies to every channel: at most N alerts, and no near-duplicates. See [Notifications](notify.md).

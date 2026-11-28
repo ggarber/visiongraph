@@ -114,6 +114,7 @@ Each node takes one prompt, its system prompt, as in Pipecat's LLM step (one sys
 [`examples/getting_started/`](examples/getting_started/) runs in one process. The others are a `server.py` (the analysis) and a `client.py` (the camera, or `--source video.mp4`):
 
 - [`basic_agent/`](examples/basic_agent/): the four parts of an agent in their simplest form: a `TransportNode` as input, a `DetectionNode` (YOLO), a `VisionNode` and an `AgentNode` sharing one model (Qwen in-process, or `--model openai`) that summarizes what happened.
+- [`adaptive_vision/`](examples/adaptive_vision/): the agent has a tool that changes the VisionNode's system prompt during the stream, so it decides what the vision model looks for (it plans on each detection, not only at the end).
 - [`print_detections/`](examples/print_detections/): a detector and a node of your own on the server, no model or GPU needed; the client sends every chunk.
 - [`alert_on_person/`](examples/alert_on_person/): the default client (YOLO) sends the video around each person; the server detects (Laya, or `--detector openai`), describes and decides whether to call a `send_alert` tool with one model (`HostedModel`, or `--model openai`).
 - [`distributed/`](examples/distributed/): the client detects objects and sends only the detections; the server plans with them (a rule, `--llm hosted` or `--llm openai`).
