@@ -2,7 +2,7 @@
 
 Media gets into a graph in one of two ways, and results get out of it through subscriptions or a transport:
 
-- **[MediaSource](#mediasource)** (this page): a camera, a file or any ffmpeg input, recorded in chunks;
+- **[MediaSource](#mediasource)**: a camera, a file or any ffmpeg input, recorded in chunks;
 - **[StreamSource](stream.md#streamsource)**: bytes that arrive from somewhere else, such as an upload or a stream;
 - **[TransportNode](transport.md)**: media and results to and from a graph in another process, and the [default client](client.md) built on it.
 

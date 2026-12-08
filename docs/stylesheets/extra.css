@@ -82,3 +82,20 @@
   .vg-hero { margin: -0.8rem -0.8rem 1.5rem; padding: 2rem 1rem 1.6rem; }
   .vg-hero h1 { font-size: 2rem; }
 }
+
+/* Home page: "How it fits together" diagram */
+.md-typeset .vg-flow { display: block; width: auto; max-width: none; margin: 1.2rem 0 1.6rem; padding: 0.6rem; border: 1px solid var(--vg-card-border); border-radius: 16px; background: var(--vg-hero-bg); }
+.vg-flow svg { display: block; width: 100%; height: auto; font-family: var(--md-text-font-family); }
+.vg-flow .vg-node rect { fill: var(--vg-card-bg); stroke: var(--vg-card-border); stroke-width: 1.5; }
+.vg-flow .vg-node--accent rect { stroke: var(--md-accent-fg-color); stroke-width: 2; }
+.vg-flow text { text-anchor: middle; }
+.vg-flow .vg-kicker { fill: var(--md-accent-fg-color); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; }
+.vg-flow .vg-title { fill: var(--md-default-fg-color); font-size: 16px; font-weight: 650; }
+.vg-flow .vg-sub { fill: var(--md-default-fg-color--light); font-size: 12.5px; font-weight: 400; }
+.vg-flow .vg-label { fill: var(--md-default-fg-color--light); font-size: 12px; font-style: italic; }
+.vg-flow .vg-link { fill: none; stroke: var(--md-default-fg-color--lighter); stroke-width: 2; }
+.vg-flow .vg-link--bypass { stroke: var(--md-accent-fg-color); stroke-dasharray: 6 5; opacity: 0.8; }
+.vg-flow .vg-link--model { stroke-dasharray: 3 4; }
+.vg-flow .vg-arrowhead { fill: var(--md-default-fg-color--light); }
+.vg-flow .vg-model rect { fill: color-mix(in srgb, var(--md-accent-fg-color) 12%, var(--vg-card-bg)); stroke: color-mix(in srgb, var(--md-accent-fg-color) 45%, transparent); stroke-width: 1.5; }
+.vg-flow .vg-title--sm { font-size: 14px; }

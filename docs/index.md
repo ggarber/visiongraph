@@ -18,10 +18,10 @@ hide:
 
 ```python
 graph = Graph([
-    MediaSource(),                                   # the camera, in 4 s segments
-    DetectionNode(YoloDetector(), Query(...)),       # cheap check on every segment
-    AgentNode(model, "You watch a camera. ..."),     # timeline, tools, the answer
-    VisionNode(model, "Describe what happens."),     # only where something was found
+    MediaSource(),                                      # the camera, in 4 s segments
+    DetectionNode(["person"]),                          # cheap check on every segment
+    VisionNode(vision_model, "Describe what happens."), # only where something was found
+    AgentNode(llm, "You watch a camera. ..."),          # timeline, tools, the answer
 ])
 ```
 
@@ -67,12 +67,69 @@ graph = Graph([
 
 ## How it fits together
 
-```
-media ──► MediaSource /  ──► DetectionNode ──► AgentNode ◄── VisionNode
-          StreamSource       (frames: await     (context,    (descriptions,
-          (segments)          segment.decode(),  tool loop)   only when detected)
-                              then labels)            model ──────┘ (one Model serves both)
-```
+<figure class="vg-flow" markdown="0">
+<svg viewBox="0 0 1000 330" role="img" aria-labelledby="vg-flow-title vg-flow-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="vg-flow-title">How a VisionGraph agent fits together</title>
+  <desc id="vg-flow-desc">A MediaSource cuts a camera or a file into 4 second segments, a DetectionNode checks every segment with a detector, a VisionNode describes only the segments where something was found with a vision model, and an AgentNode puts the detections and descriptions on its timeline and acts with tools, using an LLM.</desc>
+  <defs>
+    <marker id="vg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="vg-arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <path class="vg-link vg-link--bypass" d="M386,110 V72 Q386,52 406,52 H868 Q888,52 888,72 V106" marker-end="url(#vg-arrow)"/>
+  <text class="vg-label" x="637" y="44">detections and descriptions both go on the timeline</text>
+  <path class="vg-link" d="M230,158 H282" marker-end="url(#vg-arrow)"/>
+  <path class="vg-link" d="M486,158 H538" marker-end="url(#vg-arrow)"/>
+  <path class="vg-link vg-link--bypass" d="M742,158 H794" marker-end="url(#vg-arrow)"/>
+  <text class="vg-label" x="512" y="146">found</text>
+  <g class="vg-node">
+    <rect x="30" y="110" width="200" height="96" rx="14"/>
+    <text class="vg-kicker" x="130.0" y="136">INPUT</text>
+    <text class="vg-title" x="130.0" y="162">MediaSource</text>
+    <text class="vg-sub" x="130.0" y="182">a camera or a file,</text>
+    <text class="vg-sub" x="130.0" y="197">in 4 s segments</text>
+  </g>
+  <g class="vg-node">
+    <rect x="286" y="110" width="200" height="96" rx="14"/>
+    <text class="vg-kicker" x="386.0" y="136">DETECT</text>
+    <text class="vg-title" x="386.0" y="162">DetectionNode</text>
+    <text class="vg-sub" x="386.0" y="182">a cheap check</text>
+    <text class="vg-sub" x="386.0" y="197">on every segment</text>
+  </g>
+  <g class="vg-node">
+    <rect x="542" y="110" width="200" height="96" rx="14"/>
+    <text class="vg-kicker" x="642.0" y="136">DESCRIBE</text>
+    <text class="vg-title" x="642.0" y="162">VisionNode</text>
+    <text class="vg-sub" x="642.0" y="182">only where something</text>
+    <text class="vg-sub" x="642.0" y="197">was found</text>
+  </g>
+  <g class="vg-node vg-node--accent">
+    <rect x="798" y="110" width="180" height="96" rx="14"/>
+    <text class="vg-kicker" x="888.0" y="136">DECIDE</text>
+    <text class="vg-title" x="888.0" y="162">AgentNode</text>
+    <text class="vg-sub" x="888.0" y="182">timeline, tool loop,</text>
+    <text class="vg-sub" x="888.0" y="197">alerts and the answer</text>
+  </g>
+  <path class="vg-link vg-link--model" d="M386,252 V210" marker-end="url(#vg-arrow)"/>
+  <g class="vg-model">
+    <rect x="301.0" y="252" width="170" height="56" rx="28"/>
+    <text class="vg-title vg-title--sm" x="386" y="276">Detector</text>
+    <text class="vg-sub" x="386" y="295">YOLO · Laya · OpenAI</text>
+  </g>
+  <path class="vg-link vg-link--model" d="M642,252 V210" marker-end="url(#vg-arrow)"/>
+  <g class="vg-model">
+    <rect x="557.0" y="252" width="170" height="56" rx="28"/>
+    <text class="vg-title vg-title--sm" x="642" y="276">Vision model</text>
+    <text class="vg-sub" x="642" y="295">Qwen3.5 · OpenAI</text>
+  </g>
+  <path class="vg-link vg-link--model" d="M888,252 V210" marker-end="url(#vg-arrow)"/>
+  <g class="vg-model">
+    <rect x="798.0" y="252" width="180" height="56" rx="28"/>
+    <text class="vg-title vg-title--sm" x="888" y="276">LLM</text>
+    <text class="vg-sub" x="888" y="295">Qwen3.5 · OpenAI</text>
+  </g>
+</svg>
+</figure>
 
 VisionGraph only moves events between nodes. It knows nothing about HTTP, sessions or where the media comes from: your app builds a graph, feeds it media, and subscribes to the data it cares about.
 
@@ -99,7 +156,7 @@ Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Start with [Getting started
 | [Transport](transport.md) | `TransportNode`: one agent split across two machines (e.g. camera and server) over WebSocket |
 | [Default client](client.md) | `visiongraph-client`: camera ► ring buffer ► YOLO ► server, as a class or from the command line |
 | **Nodes** | |
-| [Detection](detection.md) | `DetectionNode`, `ObjectDetectionNode`; `LayaDetector`, `YoloDetector`, `OpenAIDetector`, writing your own |
+| [Detection](detection.md) | `DetectionNode`; `LayaDetector`, `YoloDetector`, `OpenAIDetector`, writing your own |
 | [VisionNode](vision.md) | `VisionNode(model, ...)` and its prompts |
 | [AgentNode](agent.md) | `AgentNode(model, ...)`: its [context](agent.md#context) (compaction, transcript) and [tools](agent.md#tools) |
 | [Memory](memory.md) | what the AgentNode keeps across sessions: `ChromaMemory`, recall into the prompt, `remember` / `recall` tools, memory with your own tools |
