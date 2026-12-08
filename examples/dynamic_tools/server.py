@@ -22,9 +22,9 @@ import threading
 
 from PIL import ImageChops, ImageStat
 
-from visiongraph import ContextUpdate, DetectionResult, Graph, AgentResult, ToolResponse
-from visiongraph.detection import Detector, DetectionNode
+from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, ToolResponse
 from visiongraph.agent import AgentNode, Tool, Toolset
+from visiongraph.detection import DetectionNode, Detector
 from visiongraph.models import Model
 from visiongraph.transport import TransportNode
 
@@ -36,7 +36,7 @@ class MotionDetector(Detector):
 
     def detect(self, clip, query):
         diffs = [ImageStat.Stat(ImageChops.difference(a.convert("L"), b.convert("L"))).mean[0] / 255
-                 for a, b in zip(clip.frames, clip.frames[1:])]
+                 for a, b in zip(clip.frames, clip.frames[1:], strict=False)]
         p = min(1.0, 10 * max(diffs, default=0.0))
         return DetectionResult(detected=p >= query.threshold, probability=round(p, 4),
                          label_probabilities={"movement": round(p, 4), "nothing": round(1 - p, 4)},
@@ -58,8 +58,8 @@ class RulesModel(Model):
     def chat(self, messages, *, tools=None, **kw):
         offered = {t["function"]["name"] for t in tools or []}
         called = self.called
-        seen = any(l.startswith("<detection") and "nothing detected" not in l
-                   for m in messages if m["role"] == "user" for l in m["content"].splitlines())
+        seen = any(line.startswith("<detection") and "nothing detected" not in line
+                   for m in messages if m["role"] == "user" for line in m["content"].splitlines())
         if not seen:
             return "Nothing moved.", [], {"s": 0.0}
         if "sound_alarm" in offered and "sound_alarm" not in called:

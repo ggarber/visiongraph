@@ -35,7 +35,7 @@ class ChromaMemory(Memory):
         try:
             import chromadb  # noqa: F401
         except ImportError as e:
-            raise ImportError('ChromaMemory needs chromadb: pip install git+https://github.com/ggarber/visiongraph') from e
+            raise ImportError('ChromaMemory needs chromadb: pip install chromadb') from e
         self.path = path
         self.name = collection
         self.embedding_function = embedding_function
@@ -56,7 +56,8 @@ class ChromaMemory(Memory):
                         from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
 
                         self.embedding_function = DefaultEmbeddingFunction()
-                    self._client = chromadb.PersistentClient(path=self.path) if self.path else chromadb.EphemeralClient()
+                    self._client = (chromadb.PersistentClient(path=self.path) if self.path
+                                    else chromadb.EphemeralClient())
                     self._collection = self._get_collection()
         return self._collection
 
@@ -105,7 +106,7 @@ class ChromaMemory(Memory):
             r = collection.query(query_texts=[query], n_results=n)
         return [MemoryItem(text, metadata or {}, round(1.0 - distance, 4), item_id)
                 for item_id, text, metadata, distance in zip(r["ids"][0], r["documents"][0], r["metadatas"][0],
-                                                             r["distances"][0])]
+                                                             r["distances"][0], strict=False)]
 
     def clear(self):
         with self._lock:

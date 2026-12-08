@@ -13,7 +13,7 @@ and OPENAI_MODEL). Set TRACE=1 to trace this side.
 import argparse
 import os
 
-from visiongraph import ContextUpdate, Graph, AgentResult, ToolResponse
+from visiongraph import AgentResult, ContextUpdate, Graph, ToolResponse
 from visiongraph.agent import AgentNode, Tool
 from visiongraph.models import Model
 from visiongraph.transport import TransportNode
@@ -25,7 +25,8 @@ class RulesModel(Model):
     def chat(self, messages, *, tools=None, **kw):
         if messages[-1]["role"] == "tool":
             return "Alerted the owner.", [], {"s": 0.0}
-        lines = [l for l in messages[-1]["content"].splitlines() if l.startswith("<detection") and "nothing detected" not in l]
+        lines = [line for line in messages[-1]["content"].splitlines()
+                 if line.startswith("<detection") and "nothing detected" not in line]
         if lines:
             return "", [{"id": "c1", "name": "send_alert", "arguments": {"message": "Seen: " + lines[0]}}], {"s": 0.0}
         return "Nothing happened.", [], {"s": 0.0}

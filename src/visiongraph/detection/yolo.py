@@ -54,7 +54,7 @@ class YoloDetector(Detector):
             import cv2  # noqa: F401
             import numpy  # noqa: F401
         except ImportError as e:
-            raise ImportError('YoloDetector needs OpenCV: pip install git+https://github.com/ggarber/visiongraph') from e
+            raise ImportError('YoloDetector needs OpenCV: pip install opencv-python-headless') from e
         self.files = {"cfg": cfg or YOLOV4_TINY["cfg"], "weights": weights or YOLOV4_TINY["weights"],
                       "names": names or YOLOV4_TINY["names"]}
         self.input_size = input_size
@@ -104,7 +104,7 @@ class YoloDetector(Detector):
         bgr = np.asarray(image.convert("RGB"))[:, :, ::-1].copy()
         class_ids, scores, boxes = model.detect(bgr, self.min_confidence, self.nms)
         out = []
-        for cid, score, box in zip(np.array(class_ids).flatten(), np.array(scores).flatten(), boxes):
+        for cid, score, box in zip(np.array(class_ids).flatten(), np.array(scores).flatten(), boxes, strict=False):
             label = self.labels[int(cid)] if 0 <= int(cid) < len(self.labels) else str(int(cid))
             out.append((label, float(score), [int(v) for v in box]))
         return out
@@ -117,7 +117,7 @@ class YoloDetector(Detector):
         best = {t: 0.0 for t in targets}
         boxes = []
         times = clip.times or [0.0] * len(clip.frames)
-        for frame, t in zip(clip.frames, times):
+        for frame, t in zip(clip.frames, times, strict=False):
             for label, conf, box in self.detect_frame(frame):
                 if label in best:
                     best[label] = max(best[label], conf)

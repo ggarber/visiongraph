@@ -3,10 +3,10 @@
 import threading
 import unittest
 
-from visiongraph import DetectionResult, Graph, MediaSegment, AgentResult, ToolResponse, VisionResult
-from visiongraph.data import ContextUpdate
+from visiongraph import AgentResult, DetectionResult, Graph, MediaSegment, ToolResponse, VisionResult
 from visiongraph.agent import AgentNode, Tool, Toolset
 from visiongraph.agent.node import PROMPT_TEMPLATE
+from visiongraph.data import ContextUpdate
 from visiongraph.models import parse_tool_calls
 
 
@@ -198,7 +198,8 @@ class DynamicToolsTest(unittest.TestCase):
     def test_changed_from_another_thread_before_the_step_runs(self):
         node = AgentNode(self.ScriptedModel([("Nothing to do.", [])]), "s", toolset=[tool("a")])
         t = threading.Thread(target=lambda: (node.tools.add(tool("b")), node.tools.update("a", description="A2")))
-        t.start(); t.join()
+        t.start()
+        t.join()
         self.run_node(node)
         self.assertEqual(node.model.offered, [["a", "b"]])
         self.assertEqual(node.tools.get("a").description, "A2")

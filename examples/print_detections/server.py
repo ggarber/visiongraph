@@ -12,8 +12,8 @@ import argparse
 from PIL import ImageStat
 
 from visiongraph import ContextUpdate, DetectionResult, Graph, Node
-from visiongraph.detection import DetectionNode, Detector, Query
 from visiongraph.agent import Context
+from visiongraph.detection import DetectionNode, Detector
 from visiongraph.transport import TransportNode
 
 

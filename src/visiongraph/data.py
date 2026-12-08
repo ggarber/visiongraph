@@ -5,7 +5,7 @@ import asyncio
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 BATCH, REALTIME = "batch", "realtime"
 
@@ -39,7 +39,7 @@ class MediaSegment(Event):
     index: int
     mode: str
     start_s: float
-    end_s: Optional[float] = None       # None until known (the last segment of a stream)
+    end_s: float | None = None       # None until known (the last segment of a stream)
     path: str = ""
     cut: bool = False
     fragments: int = 0
@@ -113,7 +113,7 @@ class VideoClip(Event):
     times: list                         # seconds from the start of the clip, one per frame
     duration_s: float
     fps: float                          # rate the frames were sampled at
-    segment: Optional[MediaSegment] = None
+    segment: MediaSegment | None = None
 
 
 @dataclass(eq=False)
@@ -134,7 +134,7 @@ class DetectionResult(Event):
     duration_s: float
     frame_times_s: list = field(default_factory=list)
     segment: MediaSegment = None        # always set once published (see above)
-    clip: Optional[VideoClip] = None
+    clip: VideoClip | None = None
 
     def to_dict(self):
         return {"detected": self.detected, "probability": self.probability,
@@ -142,20 +142,21 @@ class DetectionResult(Event):
                 "answers": self.answers, "duration_s": self.duration_s, "frame_times_s": self.frame_times_s}
 
     def _top(self):
-        return sorted(((p, l) for l, p in self.label_probabilities.items() if l in self.targets), reverse=True)
+        return sorted(((p, label) for label, p in self.label_probabilities.items() if label in self.targets),
+                      reverse=True)
 
     def objects(self, min_p=0.05):
         """Target labels with P >= min_p, most likely first, as {label, confidence, box, tags}.
         box and tags are None and [] for detectors that don't localize."""
-        return [{"label": l, "confidence": round(p, 4), "box": None, "tags": []}
-                for p, l in self._top() if p >= min_p]
+        return [{"label": label, "confidence": round(p, 4), "box": None, "tags": []}
+                for p, label in self._top() if p >= min_p]
 
     def short(self):
         """'person (p=0.93), box (p=0.10)' or 'nothing detected (p=0.08)'."""
         if not self.detected:
             return "nothing detected (p=%.2f)" % self.probability
         top = self._top()
-        return ", ".join("%s (p=%.2f)" % (l, p) for p, l in top if p >= 0.05) or top[0][1]
+        return ", ".join("%s (p=%.2f)" % (label, p) for p, label in top if p >= 0.05) or top[0][1]
 
     def summary(self):
         if not self.detected:
@@ -170,14 +171,14 @@ class VisionResult(Event):
     rebuilt from its metadata, without the media."""
     text: str
     segment: MediaSegment = None        # always set once published
-    detection: Optional[DetectionResult] = None
+    detection: DetectionResult | None = None
 
 
 @dataclass(eq=False)
 class ContextUpdate(Event):
     """The AgentNode's context line for a segment (published again when the line changes)."""
     line: str
-    segment: Optional[MediaSegment] = None
+    segment: MediaSegment | None = None
 
 
 @dataclass(eq=False)
@@ -227,7 +228,7 @@ class Error(Event):
     node: str
     data: Any
     exception: BaseException
-    segment: Optional[MediaSegment] = None
+    segment: MediaSegment | None = None
 
     @property
     def message(self):

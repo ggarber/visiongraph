@@ -17,7 +17,7 @@ import argparse
 import logging
 import os
 
-from visiongraph import ContextUpdate, Graph, AgentResult, ToolResponse
+from visiongraph import AgentResult, ContextUpdate, Graph, ToolResponse
 from visiongraph.agent import AgentNode, Tool, Toolset
 from visiongraph.detection import DetectionNode, LayaDetector, OpenAIDetector, Query
 from visiongraph.models import HostedModel, OpenAIModel

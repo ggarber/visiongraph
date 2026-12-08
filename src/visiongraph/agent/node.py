@@ -5,8 +5,7 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from ..data import (ContextUpdate, DetectionResult, End, Error, AgentResult, ToolRequest, ToolResponse,
-                    VisionResult)
+from ..data import AgentResult, ContextUpdate, DetectionResult, End, Error, ToolRequest, ToolResponse, VisionResult
 from ..graph import Node, prepare
 from .context import Context, _escape
 from .tools import Tool, Toolset

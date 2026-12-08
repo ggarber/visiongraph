@@ -15,8 +15,19 @@ import shutil
 import subprocess
 import tempfile
 
-from ..data import (ContextUpdate, DetectionResult, End, Error, MediaSegment, ReleasedSegment, AgentResult, ToolRequest,
-                    ToolResponse, VideoClip, VisionResult)
+from ..data import (
+    AgentResult,
+    ContextUpdate,
+    DetectionResult,
+    End,
+    Error,
+    MediaSegment,
+    ReleasedSegment,
+    ToolRequest,
+    ToolResponse,
+    VideoClip,
+    VisionResult,
+)
 
 _CODECS = {}   # name -> (cls, encode, decode)
 _NAMES = {}    # cls -> name

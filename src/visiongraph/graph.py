@@ -560,9 +560,10 @@ class Graph:
 
     def close(self, timeout=None):
         """Ends the stream if end() wasn't called (End, after everything queued so far), waits
-        until everything queued and the tracked background work have been handled, then releases the graph: the on_close callbacks
-        and every node's close(), in reverse node order. Afterwards nothing the graph created is
-        left on disk. Items pushed after close() are dropped. Calling it again does nothing."""
+        until everything queued and the tracked background work have been handled, then releases
+        the graph: the on_close callbacks and every node's close(), in reverse node order.
+        Afterwards nothing the graph created is left on disk. Items pushed after close() are
+        dropped. Calling it again does nothing."""
         if threading.current_thread() is self._thread:
             raise RuntimeError("graph.close() can't be called from one of its own handlers")
         with self._lifecycle:
@@ -573,8 +574,9 @@ class Graph:
     def cancel(self, wait=False):
         """Drops the items still queued (the one being handled can't be interrupted; End is
         not published) and cancels the tracked background tasks (a model call already running in a
-        thread finishes, but what it would publish is dropped), then releases the graph like close(). Returns at once unless `wait`: the
-        release happens on the graph's thread once the running handler returns."""
+        thread finishes, but what it would publish is dropped), then releases the graph like
+        close(). Returns at once unless `wait`: the release happens on the graph's thread once the
+        running handler returns."""
         self._cancelled = True
         try:   # End may be waiting for them: don't let it
             self._loop.call_soon_threadsafe(lambda: [t.cancel() for t in list(self._tasks)])
