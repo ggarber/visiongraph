@@ -1,4 +1,4 @@
-"""MediaSource (on a file), RingBuffer, ObjectDetectionNode and the default Client, against an
+"""MediaSource (on a file), RingBuffer, DetectionNode (object names) and the default Client, against an
 in-memory server. No camera or model needed; the video tests need ffmpeg."""
 
 import os
@@ -10,7 +10,7 @@ import unittest
 
 from visiongraph import (BATCH, REALTIME, DetectionResult, Graph, MediaSegment, ReleasedSegment, AgentResult)
 from visiongraph.client import Client
-from visiongraph.detection import Detector, ObjectDetectionNode
+from visiongraph.detection import Detector, DetectionNode
 from visiongraph.transport import TransportNode, codec, memory_pair
 from visiongraph.media import MediaSource, RingBuffer, camera_input
 
@@ -166,13 +166,13 @@ class RingBufferTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "needs ffmpeg")
-class ObjectDetectionTest(unittest.TestCase):
+class ObjectNamesDetectionTest(unittest.TestCase):
     def test_detects_on_segments_and_keeps_the_file(self):
         d = tempfile.mkdtemp()
         try:
             video = os.path.join(d, "in.mp4")
             make_video(video, 4)
-            node = ObjectDetectionNode("person, dog", IndexDetector({0}))
+            node = DetectionNode("person, dog", IndexDetector({0}))
             self.assertEqual(node.objects, ["person", "dog"])
             graph = Graph([node])
             out = collect(graph, DetectionResult)

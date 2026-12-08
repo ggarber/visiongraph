@@ -23,7 +23,7 @@ import threading
 from PIL import ImageChops, ImageStat
 
 from visiongraph import ContextUpdate, DetectionResult, Graph, AgentResult, ToolResponse
-from visiongraph.detection import Detector, ObjectDetectionNode
+from visiongraph.detection import Detector, DetectionNode
 from visiongraph.agent import AgentNode, Tool, Toolset
 from visiongraph.models import Model
 from visiongraph.transport import TransportNode
@@ -124,7 +124,7 @@ def main():
                         require_detection=False, max_turns=4)
     graph = Graph([
         link,                                                             # the client's chunks arrive here
-        ObjectDetectionNode(["movement"], MotionDetector(), threshold=0.3, fps=2.0),
+        DetectionNode(["movement"], MotionDetector(), threshold=0.3),
         planner,
     ], name="server")
     graph.subscribe(ContextUpdate, lambda u: print("server  context   ", u.line, flush=True))

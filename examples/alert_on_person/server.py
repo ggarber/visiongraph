@@ -57,16 +57,16 @@ def main():
                          send=[ContextUpdate, ToolResponse, AgentResult])
     graph = Graph([
         link,
-        DetectionNode(detector, Query(criteria={"person": "a person", "nothing": "no person, an empty scene"},
-                                      targets=["person"], threshold=0.6)),
-        # The AgentNode comes before the VisionNode: it records each detection right away,
-        # then adds the description once the (slower) VisionNode has it. Each node gets one prompt
-        # (its system prompt); the user message is built from the context / the clip.
+        DetectionNode(Query(criteria={"person": "a person", "nothing": "no person, an empty scene"},
+                            targets=["person"], threshold=0.6), detector),
+        # The VisionNode describes the windows where a person was detected, in the background;
+        # the AgentNode records each detection right away and adds the description once it's ready.
+        # Each node gets one prompt (its system prompt); the user message is built from the context / the clip.
+        VisionNode(model, "You describe security camera footage precisely and briefly. "
+                          "Describe what the people do, in at most 2 sentences."),
         AgentNode(model, "You watch a home camera. If a person did something the owner should know about, "
                          "call send_alert once. Otherwise answer in one sentence without calling a tool.",
                   toolset=Toolset([send_alert])),
-        VisionNode(model, "You describe security camera footage precisely and briefly. "
-                          "Describe what the people do, in at most 2 sentences."),
     ], name="server")
     graph.subscribe(ContextUpdate, lambda u: print(u.line))
     graph.subscribe(AgentResult, lambda r: print("Answer:", r.text, "| tools:", [c["name"] for c in r.tool_calls]))

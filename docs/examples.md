@@ -133,7 +133,7 @@ OPENAI_API_KEY=... python examples/alert_on_person/server.py --detector openai -
 
 One agent on two machines, connected by a [TransportNode](transport.md). This time the video stays on the camera:
 
-- **Client** (e.g. a camera): a `MediaSource` followed by an `ObjectDetectionNode`. It sends only the `DetectionResult`s.
+- **Client** (e.g. a camera): a `MediaSource` followed by a `DetectionNode`. It sends only the `DetectionResult`s.
 - **Server:** an `AgentNode` that plans with the client's detections in its context. Its tool results and answer come back to the client.
 
 ```bash
@@ -183,7 +183,7 @@ Answer: Occupied 00:12 of 01:11; at most 1 person at once.
 - **The model itself:** calling `arm` adds `sound_alarm` to the `Toolset` in the middle of the tool loop. The loop re-reads the tools every turn, so the model gets it on its next turn.
 - **Another thread:** `--armed-after S` arms the system from a timer, as a schedule or a phone app would. A `Toolset` is thread-safe.
 
-The server detects motion itself with an `ObjectDetectionNode` and a small detector of its own, so the client sends every chunk.
+The server detects motion itself with a `DetectionNode` and a small detector of its own, so the client sends every chunk.
 
 ```bash
 python examples/dynamic_tools/server.py                    # or --armed-after 10, or --llm hosted / openai

@@ -122,8 +122,8 @@ class DetectionResult(Event):
     asked about; `targets` are the labels that count; `detected` is P(any target) >= threshold.
 
     `segment` is the MediaSegment it was detected in, and `clip` the frames it looked at
-    (`clip.segment` is the same segment). A detector may leave them out: the detection nodes always
-    set them to the segment they decoded before publishing, so every published DetectionResult has its
+    (`clip.segment` is the same segment). A detector may leave them out: the DetectionNode always
+    sets them to the segment it decoded before publishing, so every published DetectionResult has its
     segment. Received over a transport, `segment` is rebuilt from its metadata (index, mode, start,
     end, timings), without the media, and `clip` is None."""
     detected: bool

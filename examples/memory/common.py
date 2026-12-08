@@ -35,9 +35,9 @@ def test_video(path):
 def run_session(name, video, agent, workdir):
     """One session: the video through a MediaSource, motion detection, then `agent` (an AgentNode)."""
     camera = MediaSource(source=video, realtime=False, workdir=workdir)
-    graph = Graph([camera, DetectionNode(MotionDetector(), Query(
+    graph = Graph([camera, DetectionNode(Query(
         criteria={"movement": "the picture moves", "nothing": "a still picture"}, targets=["movement"],
-        threshold=0.1)), agent], name=name)
+        threshold=0.1), MotionDetector()), agent], name=name)
     graph.subscribe(ContextUpdate, lambda u: print("  context", u.line))
     graph.subscribe(ToolResponse, lambda r: print("  tool   ", r.name, r.arguments, "->", r.result))
     graph.subscribe(AgentResult, lambda r: print("  answer ", r.text))

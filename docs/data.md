@@ -39,7 +39,7 @@ class PersonCount(Event):
 | `MediaSegment` | `media.MediaSource`, `media.StreamSource`, a `TransportNode` (or you) | a piece of media: `index`, `mode` (`BATCH` for recorded media, `REALTIME` for live), `start_s`, `end_s`, the file, per-node `timings`. `await segment.decode()` gives its frames |
 | `ReleasedSegment` | `media.RingBuffer` | a segment let through around a detection (`segment`, mode `BATCH` for stored ones, `REALTIME` for live). A TransportNode sends it as a plain `MediaSegment` |
 | `VideoClip` | `MediaSegment.decode()`, published by `detection.DetectionNode` | the segment's frames (PIL images), sampled once and shared by every model, with their times |
-| `DetectionResult` | `detection.DetectionNode`, `detection.ObjectDetectionNode` | `label_probabilities`, `detected`, `probability`; `segment`, the `MediaSegment` it was detected in (always set), and `clip`, its frames; helpers `objects()`, `short()`, `summary()` |
+| `DetectionResult` | `detection.DetectionNode` | `label_probabilities`, `detected`, `probability`; `segment`, the `MediaSegment` it was detected in (always set), and `clip`, its frames; helpers `objects()`, `short()`, `summary()` |
 | `VisionResult` | `vision.VisionNode` | the model's `text` for `segment` (always set: the same object as `detection.segment`), and the `detection` |
 | `ContextUpdate` | `agent.AgentNode` | a context line for a segment (published again when the line changes) |
 | `ToolRequest` / `ToolResponse` | `agent.AgentNode` | each tool call, before and after it runs |

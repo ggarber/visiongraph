@@ -54,8 +54,8 @@ alert = Tool("send_alert", "Notify the owner.", {"type": "object", "properties":
 camera = MediaSource(source="video.mp4", realtime=False)   # a file, read as fast as it decodes
 graph = Graph([
     camera,
-    DetectionNode(MotionDetector(), Query(criteria={"movement": "the picture moves", "nothing": "a still picture"},
-                                          targets=["movement"], threshold=0.1)),
+    DetectionNode(Query(criteria={"movement": "the picture moves", "nothing": "a still picture"},
+                        targets=["movement"], threshold=0.1), MotionDetector()),
     AgentNode(RuleModel(), "You watch a camera. Call send_alert if something moved.", toolset=[alert]),
 ])
 graph.subscribe(ContextUpdate, lambda u: print("context", u.line))
@@ -102,7 +102,7 @@ AgentNode(model, "You watch a camera. Call send_alert if a person is there.", to
 
 `HostedModel()` loads nothing yet: `Graph(...)` prepares the models of its nodes, so building the graph downloads Qwen the first time (about 4 GB) and loads it (seconds). `Graph([...], prepare=False)` would load it on first use instead. See [Preparing the models](concepts.md#preparing-the-models).
 
-**A description of each chunk.** Add a `VisionNode` after the `AgentNode`, with the same model: the agent then reads what happened, not only what was detected.
+**A description of each chunk.** Add a `VisionNode` before the `AgentNode`, with the same model: the agent then reads what happened, not only what was detected.
 
 ```python
 from visiongraph.vision import VisionNode
@@ -120,9 +120,9 @@ Each node takes **one prompt**, its system prompt, as Pipecat's LLM step does (o
 from visiongraph.detection import LayaDetector, OpenAIDetector, YoloDetector
 
 query = Query(criteria={"person": "a person", "nothing": "no person"}, targets=["person"], threshold=0.6)
-DetectionNode(LayaDetector(), query)            # Laya, in this process
-DetectionNode(OpenAIDetector(), query)          # an OpenAI vision model (OPENAI_API_KEY)
-DetectionNode(YoloDetector(), query)            # YOLO on the CPU; labels are COCO classes such as "person"
+DetectionNode(query, LayaDetector())            # Laya, in this process
+DetectionNode(query, OpenAIDetector())          # an OpenAI vision model (OPENAI_API_KEY)
+DetectionNode(["person"])                       # YOLO on the CPU (the default); names are COCO classes
 ```
 
 **A real camera.** `MediaSource()` with no arguments records the default camera; stop it with `camera.stop()`.

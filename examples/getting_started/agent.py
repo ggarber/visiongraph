@@ -70,8 +70,8 @@ def main():
     camera = MediaSource(source=source, realtime=False, workdir=workdir)   # a file, read as fast as it decodes
     graph = Graph([
         camera,
-        DetectionNode(MotionDetector(), Query(criteria={"movement": "the picture moves", "nothing": "a still picture"},
-                                              targets=["movement"], threshold=0.1)),
+        DetectionNode(Query(criteria={"movement": "the picture moves", "nothing": "a still picture"},
+                            targets=["movement"], threshold=0.1), MotionDetector()),
         AgentNode(RuleModel(), "You watch a camera. Call send_alert if something moved.", toolset=[alert]),
     ])
     graph.subscribe(ContextUpdate, lambda u: print("context", u.line))

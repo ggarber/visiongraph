@@ -73,7 +73,7 @@ To skip work while earlier work is still running (or to run it at most every N s
 
 | node | prepares |
 |---|---|
-| `DetectionNode`, `ObjectDetectionNode` | its detector (`YoloDetector` downloads its model, `LayaDetector` loads Laya) |
+| `DetectionNode` | its detector (`YoloDetector` downloads its model, `LayaDetector` loads Laya) |
 | `VisionNode` | its model (`HostedModel` downloads and loads Qwen) |
 | `AgentNode` | its model, and its memory (`ChromaMemory` opens the store and loads its embedding model) |
 

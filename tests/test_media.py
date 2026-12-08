@@ -26,7 +26,7 @@ class CountFrames(Detector):
 
 
 def detection_node(**opts):
-    return DetectionNode(CountFrames(), Query(criteria={}, targets=["frames"]), **opts)
+    return DetectionNode(Query(criteria={}, targets=["frames"]), CountFrames(), **opts)
 
 
 class TimeWindowsTest(unittest.TestCase):

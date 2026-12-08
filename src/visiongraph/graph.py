@@ -48,7 +48,7 @@ A handler that raises doesn't stop the graph: an `Error` is published instead.
 
 Preparing: Graph(nodes) calls every node's `setup()` (subscriptions), then, unless
 Graph(..., prepare=False), every node's `prepare()`: nodes that run models locally download and
-load them then (DetectionNode / ObjectDetectionNode: their detector's `prepare()`; VisionNode and
+load them then (DetectionNode: its detector's `prepare()`; VisionNode and
 AgentNode: their model's, and the AgentNode's memory's). So building a graph can take a while the
 first time (a download, then loading), and it is logged; a model that is already prepared costs
 nothing. With prepare=False everything stays lazy: each model loads on its first use.

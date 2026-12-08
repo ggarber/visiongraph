@@ -50,8 +50,7 @@ def main():
     link = TransportNode("ws://%s:%d" % (args.host, args.port), server=True, send=[ContextUpdate])
     graph = Graph([
         link,                       # the client's chunks come in here, as MediaSegments
-        DetectionNode(BrightnessDetector(), Query(criteria={}, targets=["bright"], threshold=0.5),
-                      fps=1.0),     # decodes each chunk (segment.decode()), then detects
+        DetectionNode(["bright"], BrightnessDetector(), fps=1.0),   # decodes each chunk, then detects
         Timeline(),
     ], name="server")
     graph.subscribe(ContextUpdate, lambda u: print(u.line, flush=True))

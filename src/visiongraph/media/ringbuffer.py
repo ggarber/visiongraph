@@ -14,7 +14,7 @@ class RingBuffer(Node):
     """Holds the last `buffer_s` seconds of segments (before the newest one), and releases video only around detections.
 
     - While idle, every MediaSegment is stored; older ones drop out (their files are deleted).
-    - When a `DetectionResult` with `detected=True` arrives (e.g. from an ObjectDetectionNode later in
+    - When a `DetectionResult` with `detected=True` arrives (e.g. from a DetectionNode later in
       the graph), it publishes the stored segments as ReleasedSegment, oldest first, with mode
       BATCH; then the detected segment and every new one as it arrives, with mode REALTIME.
     - After `idle_s` seconds of video without a detection it stops and stores again (None: never

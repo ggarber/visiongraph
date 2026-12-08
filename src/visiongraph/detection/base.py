@@ -20,7 +20,7 @@ class Detector:
     on the graph's event loop thread, one clip at a time.
 
     Loading: the constructor only stores configuration. A detector with a model to download or
-    load does it in `prepare()` (the detection nodes call it when their graph is built), and on
+    load does it in `prepare()` (the DetectionNode calls it when its graph is built), and on
     its first `detect` if nothing called it before. Make `prepare()` idempotent and thread-safe."""
 
     def prepare(self):
@@ -28,6 +28,6 @@ class Detector:
 
     def detect(self, clip, query):
         """VideoClip, Query -> data.DetectionResult. Its `segment` may be left out (the built-in
-        detectors pass `clip.segment`): the detection nodes always set `segment` and `clip` to the
-        segment they decoded and its clip before publishing it."""
+        detectors pass `clip.segment`): the DetectionNode always sets `segment` and `clip` to the
+        segment it decoded and its clip before publishing it."""
         raise NotImplementedError

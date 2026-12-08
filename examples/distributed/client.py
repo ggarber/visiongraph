@@ -15,7 +15,7 @@ import argparse
 from PIL import ImageChops, ImageStat
 
 from visiongraph import ContextUpdate, DetectionResult, End, Graph, AgentResult, ToolResponse
-from visiongraph.detection import Detector, ObjectDetectionNode
+from visiongraph.detection import Detector, DetectionNode
 from visiongraph.transport import TransportNode
 from visiongraph.media import MediaSource
 
@@ -44,9 +44,9 @@ def main():
     args = p.parse_args()
 
     if args.detector == "yolo":
-        detection = ObjectDetectionNode(args.objects)                     # YoloDetector by default
+        detection = DetectionNode(args.objects)                           # YoloDetector by default
     else:
-        detection = ObjectDetectionNode(["movement"], MotionDetector(), threshold=0.3, fps=2.0)
+        detection = DetectionNode(["movement"], MotionDetector(), threshold=0.3)
     camera = MediaSource(source=args.source)                          # 4 s chunks
     link = TransportNode(args.url, send=[DetectionResult, End])              # detections and the end go to the server
     graph = Graph([camera, detection, link], name="client")

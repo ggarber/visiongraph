@@ -49,7 +49,7 @@ Helpers in `visiongraph.media`: `extract(path, ...)` to decode a file, `pick(cli
 
 ```python
 ring = RingBuffer()                     # the last 8 s, until 15 s without a detection
-graph = Graph([camera, ring, ObjectDetectionNode(["person"]),
+graph = Graph([camera, ring, DetectionNode(["person"]),
                TransportNode("ws://server:8765", send=[ReleasedSegment, End])])
 ```
 

@@ -60,14 +60,14 @@ def main():
         # Input: the client's segments arrive here; the timeline and the answer go back.
         TransportNode("ws://%s:%d" % (args.host, args.port), server=True, send=[ContextUpdate, AgentResult]),
         # Detection: decodes each segment once and asks the detector.
-        DetectionNode(detector, query),
-        # Agent: one line per window in its timeline; answers at the end of the stream.
-        AgentNode(model, "You watch a camera. When the video ends, summarize in two sentences what happened "
-                         "and when."),
+        DetectionNode(query, detector),
         # Vision: describes the windows where something was detected, in the background (a window
         # detected while a description is in progress is skipped, with a warning); the agent adds
         # each description to its timeline, and End waits for the last one.
         VisionNode(model, "Describe what happens in the clip in one or two short sentences."),
+        # Agent: one line per window in its timeline; answers at the end of the stream.
+        AgentNode(model, "You watch a camera. When the video ends, summarize in two sentences what happened "
+                         "and when."),
     ], name="basic-agent")
     graph.subscribe(ContextUpdate, lambda u: print(u.line, flush=True))
     graph.subscribe(AgentResult, lambda r: print("\nAnswer:", r.text, flush=True))

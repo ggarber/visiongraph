@@ -11,7 +11,7 @@ from PIL import Image
 
 from visiongraph import DetectionResult, Graph, MediaSegment, VideoClip
 from visiongraph.agent import AgentNode
-from visiongraph.detection import Detector, DetectionNode, LayaDetector, ObjectDetectionNode, Query, YoloDetector
+from visiongraph.detection import Detector, DetectionNode, LayaDetector, Query, YoloDetector
 from visiongraph.memory import Memory
 from visiongraph.models import HostedModel, Model
 from visiongraph.vision import VisionNode
@@ -73,7 +73,7 @@ def query():
 class GraphPrepareTest(unittest.TestCase):
     def test_graph_prepares_every_model_once(self):
         model, detector, memory = CountingModel(), CountingDetector(), CountingMemory()
-        g = Graph([DetectionNode(detector, query()),
+        g = Graph([DetectionNode(query(), detector),
                    AgentNode(model, "Watch.", memory=memory, memory_tools=False),
                    VisionNode(model, "Describe.")])     # one model shared by two nodes
         try:
@@ -111,7 +111,7 @@ class GraphPrepareTest(unittest.TestCase):
                 raise RuntimeError("no network")
 
         with self.assertRaises(RuntimeError):
-            Graph([DetectionNode(Broken(), query())])
+            Graph([DetectionNode(query(), Broken())])
 
 
 class ConstructorsLoadNothingTest(unittest.TestCase):
@@ -156,16 +156,16 @@ class ConstructorsLoadNothingTest(unittest.TestCase):
     def test_yolo_detector_downloads_nothing_until_prepared(self):
         with mock.patch("visiongraph.detection.yolo._fetch") as fetch:
             detector = YoloDetector()
-            node = ObjectDetectionNode("person", detector)
+            node = DetectionNode("person", detector)
             fetch.assert_not_called()
             with mock.patch.object(YoloDetector, "load") as load:
                 g = Graph([node])
                 load.assert_called_once_with()
                 g.close(5)
 
-    def test_object_detection_node_builds_its_default_detector_without_loading(self):
+    def test_detection_node_builds_its_default_detector_without_loading(self):
         with mock.patch("visiongraph.detection.yolo._fetch") as fetch:
-            node = ObjectDetectionNode("person")
+            node = DetectionNode("person")
         fetch.assert_not_called()
         self.assertIsInstance(node.detector, YoloDetector)
 

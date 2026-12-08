@@ -3,7 +3,7 @@
 `visiongraph.client` is a ready-made camera client. It records the default camera, keeps the last seconds in a ring buffer, detects objects with YOLO, and sends the video around each detection to a server:
 
 ```
-MediaSource ──► RingBuffer ──► ObjectDetectionNode ──► TransportNode ═══► server
+MediaSource ──► RingBuffer ──► DetectionNode ──► TransportNode ═══► server
 (4 s chunks)     (last 8 s)     (YOLO: "person")        (WebSocket)
       ▲               │                  │
       │               └──◄── DetectionResult ──┘
@@ -11,7 +11,7 @@ MediaSource ──► RingBuffer ──► ObjectDetectionNode ──► Transpo
 
 1. **[MediaSource](camera.md#mediasource)** records in chunks of `chunk_s` seconds (4 by default). Each chunk is a standalone MP4, pushed into the graph as an `MediaSegment` as soon as it's complete.
 2. **[RingBuffer](stream.md#ringbuffer)** stores the chunks while nothing is detected, keeping the last `buffer_s` seconds (8 by default).
-3. **[ObjectDetectionNode](detection.md#objectdetectionnode)** looks for `objects` in each chunk (YOLO by default) and publishes a `DetectionResult`.
+3. **[DetectionNode](detection.md#detectionnode)** looks for `objects` in each chunk (YOLO by default) and publishes a `DetectionResult`.
 4. When something is detected, the ring buffer **releases** what it stored (mode `batch`), then the detected chunk and every new one as it arrives (mode `realtime`). It stops after `idle_s` seconds (15 by default) without a detection, and starts storing again.
 5. **[TransportNode](transport.md)** sends the released chunks and the end of the stream. The server receives plain `MediaSegment`s, and what it sends back (context lines, tool calls, its answer) is printed.
 
@@ -82,7 +82,7 @@ Any graph that starts with a `TransportNode(..., server=True)` and handles `Medi
 
 ```python
 link = TransportNode("ws://0.0.0.0:8765", server=True, send=[ContextUpdate, ToolResponse, AgentResult])
-graph = Graph([link, DetectionNode(...), AgentNode(...), VisionNode(...)], name="server")
+graph = Graph([link, DetectionNode(...), VisionNode(...), AgentNode(...)], name="server")
 link.ended.wait()     # the client stopped
 graph.close()         # End: the AgentNode answers, its AgentResult goes back to the client, then the link closes
 ```

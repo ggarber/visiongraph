@@ -1,7 +1,7 @@
 """The default client: records the camera, keeps the last seconds in a ring buffer, detects
 objects, and sends the video around each detection to a server.
 
-    MediaSource ► RingBuffer ► ObjectDetectionNode ► TransportNode ═══► server
+    MediaSource ► RingBuffer ► DetectionNode ► TransportNode ═══► server
 
 As a class:
 
@@ -47,7 +47,7 @@ def describe_received(item):
 
 
 class Client:
-    """MediaSource ► RingBuffer ► ObjectDetectionNode ► TransportNode, in one graph.
+    """MediaSource ► RingBuffer ► DetectionNode ► TransportNode, in one graph.
 
     `url`: the server (ws://host:port) or a Transport. `objects`: what to detect (COCO names for
     the default YOLO detector); empty or None sends every chunk. `detector`: any Detector
@@ -59,11 +59,11 @@ class Client:
     def __init__(self, url, objects=("person",), detector=None, device=None, source=None, chunk_s=4.0,
                  buffer_s=8.0, idle_s=15.0, threshold=0.5, detect_fps=1.0, nodes=(), send=(), on_receive=None,
                  trace=None, **camera_options):
-        from .detection import ObjectDetectionNode
+        from .detection import DetectionNode
 
         self.camera = MediaSource(device=device, source=source, chunk_s=chunk_s, **camera_options)
         self.ring = RingBuffer(buffer_s=buffer_s, idle_s=idle_s, trigger=bool(objects))
-        self.detection = (ObjectDetectionNode(objects, detector, threshold=threshold, fps=detect_fps)
+        self.detection = (DetectionNode(objects, detector, threshold=threshold, fps=detect_fps)
                           if objects else None)
         self.link = TransportNode(url, send=[ReleasedSegment, End, *send],
                                   on_receive=on_receive or self._print)
