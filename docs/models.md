@@ -30,7 +30,7 @@ A model of your own (a rule, another API, a test double) subclasses `Model`. The
 
 ## HostedModel
 
-`HostedModel(model_id="Qwen/Qwen3.5-2B", device="", thinking=False)` runs Qwen3.5 with transformers in this process (`pip install visiongraph`).
+`HostedModel(model_id="Qwen/Qwen3.5-2B", device="", thinking=False)` runs Qwen3.5 with transformers in this process.
 
 - **Loading:** `HostedModel()` loads nothing. `prepare()` downloads Qwen once (into the Hugging Face cache; Qwen3.5-2B is about 4 GB) and loads it onto the device; the first call does it if nothing did before, and `Graph(...)` does it for the nodes that use the model. `model.prepared` says whether it's loaded; `device`, `processor`, `model` and `gpu_name` are set from then on.
 - **Device:** empty picks cuda, then mps (Apple GPU), then cpu. On CUDA it uses bf16 when the GPU has it, else fp16; fp32 on mps and cpu.
@@ -41,7 +41,7 @@ A model of your own (a rule, another API, a test double) subclasses `Model`. The
 
 ## OpenAIModel
 
-`OpenAIModel(model="gpt-4.1-mini", api_key=None, base_url=None, timeout_s=60, detail="low")` calls the OpenAI chat completions API (`pip install visiongraph`).
+`OpenAIModel(model="gpt-4.1-mini", api_key=None, base_url=None, timeout_s=60, detail="low")` calls the OpenAI chat completions API.
 
 - **Vision:** the frames go in as JPEG images (with `detail`), after a line that says how many frames and at what rate.
 - **Tools:** schemas go in `tools`; the reply's `tool_calls` come back in the library's format (`arguments` parsed from JSON). The tool loop's own messages are converted: call ids are added where they're missing and tool results answer the call they follow.

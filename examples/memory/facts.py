@@ -1,6 +1,6 @@
 """Memory with tools only: a JSON file of facts the model reads and writes itself.
 
-    pip install visiongraph                  # plus ffmpeg on PATH; no GPU, API key or vector store
+    pip install git+https://github.com/ggarber/visiongraph                  # plus ffmpeg on PATH; no GPU, API key or vector store
     python examples/memory/facts.py
 
 No Memory class: three Tools over a JSON file (remember_fact, get_fact, list_facts), and the known

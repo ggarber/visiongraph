@@ -6,7 +6,7 @@ No models, GPU or API keys are needed. The media tests need ffmpeg; the WebSocke
 
 ```bash
 cd visiongraph
-uv run --extra ws --extra http python -m unittest discover tests          # or: make test
+uv run python -m unittest discover tests          # or: make test
 ```
 
 ## Building these docs

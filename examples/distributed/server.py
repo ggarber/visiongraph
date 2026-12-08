@@ -1,12 +1,12 @@
 """One agent split across two machines. This side plans: the client's detections are added to
 the agent's context, and its tool calls and answer go back to the client.
 
-    pip install visiongraph
+    pip install git+https://github.com/ggarber/visiongraph
     python examples/distributed/server.py                            # listens on ws://0.0.0.0:8765
 
 Planning: the default "rules" needs no model (it alerts when a chunk had something); --llm hosted
-uses Qwen3.5 in this process (HostedModel, pip install visiongraph); --llm openai uses
-OpenAI (OpenAIModel, pip install visiongraph; OPENAI_API_KEY, optionally OPENAI_BASE_URL
+uses Qwen3.5 in this process (HostedModel); --llm openai uses
+OpenAI (OpenAIModel; OPENAI_API_KEY, optionally OPENAI_BASE_URL
 and OPENAI_MODEL). Set TRACE=1 to trace this side.
 """
 

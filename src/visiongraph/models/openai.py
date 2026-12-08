@@ -1,6 +1,6 @@
 """OpenAIModel: OpenAI chat completions, or any server that speaks the same API.
 
-pip install visiongraph. Credentials: constructor arguments win, then the environment
+pip install git+https://github.com/ggarber/visiongraph. Credentials: constructor arguments win, then the environment
 (OPENAI_API_KEY, OPENAI_BASE_URL). The key is only ever sent in the Authorization header: it
 isn't logged, put in errors or shown by repr().
 """
@@ -59,7 +59,7 @@ class OpenAIModel(Model):
         try:
             import httpx
         except ImportError as e:
-            raise ImportError('OpenAIModel needs httpx: pip install visiongraph') from e
+            raise ImportError('OpenAIModel needs httpx: pip install git+https://github.com/ggarber/visiongraph') from e
         started = time.monotonic()
         resp = httpx.post(self.base_url + "/chat/completions", timeout=self.timeout_s,
                           headers={"Authorization": "Bearer " + self._key}, json=dict(body, model=self.model))

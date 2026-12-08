@@ -1,6 +1,6 @@
 """ChromaMemory: a Memory in Chroma (https://www.trychroma.com), running in this process.
 
-pip install visiongraph. In memory when `path` is None, persistent in that folder
+pip install git+https://github.com/ggarber/visiongraph. In memory when `path` is None, persistent in that folder
 otherwise. Texts are embedded with Chroma's default model (all-MiniLM-L6-v2, ONNX on the CPU,
 downloaded once into ~/.cache/chroma): no server and no API key.
 """
@@ -35,7 +35,7 @@ class ChromaMemory(Memory):
         try:
             import chromadb  # noqa: F401
         except ImportError as e:
-            raise ImportError('ChromaMemory needs chromadb: pip install visiongraph') from e
+            raise ImportError('ChromaMemory needs chromadb: pip install git+https://github.com/ggarber/visiongraph') from e
         self.path = path
         self.name = collection
         self.embedding_function = embedding_function

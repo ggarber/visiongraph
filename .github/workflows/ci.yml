@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - name: tests
+        run: |
+          # One install for everything; CPU-only PyTorch (the default Linux wheels bring CUDA, several GB).
+          pip install -e . --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m unittest discover tests -v
+          python -m py_compile examples/*/*.py
+      - name: docs build (MkDocs, strict)
+        run: |
+          pip install uv
+          uv run --group docs mkdocs build --strict

@@ -12,7 +12,7 @@ hide:
 
 [Get started](getting-started.md){ .md-button .md-button--primary }
 [Examples](examples.md){ .md-button }
-[GitHub](https://github.com/ggarber/claudecam/tree/main/visiongraph){ .md-button }
+[GitHub](https://github.com/ggarber/visiongraph/tree/main){ .md-button }
 
 </div>
 
@@ -136,7 +136,7 @@ VisionGraph only moves events between nodes. It knows nothing about HTTP, sessio
 ## Install
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 ```
 
 One install for everything: the graph, media input (camera, streams, ring buffer), the transport, the detectors (Laya, YOLO, OpenAI), the models (Qwen3.5 in-process, OpenAI), memory (Chroma) and notifications. It brings PyTorch, so it's a few GB; the models are only downloaded when first used.

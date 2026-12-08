@@ -3,8 +3,8 @@ is mostly bright, and sends one context line per chunk back to the client.
 
     python examples/print_detections/server.py                       # listens on ws://0.0.0.0:8765
 
-Swap `BrightnessDetector` for `LayaDetector` (pip install visiongraph) or `YoloDetector`
-(pip install visiongraph) to look for real objects.
+Swap `BrightnessDetector` for `LayaDetector` or `YoloDetector`
+to look for real objects.
 """
 
 import argparse

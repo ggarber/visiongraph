@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 # The core (graph, data, video input, context, tool loop, notifications) only needs Pillow, plus
 # ffmpeg/ffprobe on PATH for decoding. Models come in through the extras.
-# One install for everything: `pip install visiongraph`. The models still load lazily, so importing
+# One install for everything: `pip install git+https://github.com/ggarber/visiongraph`. The models still load lazily, so importing
 # visiongraph stays cheap; ffmpeg/ffprobe must be on PATH for media.
 dependencies = [
     "pillow>=9.0",
@@ -29,6 +29,11 @@ classifiers = [
     "Topic :: Multimedia :: Video",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
+
+[project.urls]
+Homepage = "https://github.com/ggarber/visiongraph"
+Documentation = "https://visiongraph-docs.vercel.app"
+Repository = "https://github.com/ggarber/visiongraph"
 
 [project.scripts]
 visiongraph-client = "visiongraph.client:main"

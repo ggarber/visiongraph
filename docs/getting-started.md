@@ -3,7 +3,7 @@
 ## Install
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 ```
 
 That's everything: the detectors (Laya, YOLO, OpenAI), the models (Qwen3.5 in this process, OpenAI), memory, the transport and notifications. You also need `ffmpeg` and `ffprobe` on `PATH` (`brew install ffmpeg`, `apt install ffmpeg`). The example below needs nothing else: no GPU, no API key, no model download.
@@ -12,7 +12,7 @@ That's everything: the detectors (Laya, YOLO, OpenAI), the models (Qwen3.5 in th
 
 A video file goes through a `MediaSource` in 4 s chunks. A `DetectionNode` decodes each chunk and asks a tiny detector of its own whether the picture moves. The `AgentNode` keeps one context line per chunk and, at the end, asks its model what to do. The model is a stand-in with one rule, so it runs anywhere.
 
-The whole file is [`examples/getting_started/agent.py`](https://github.com/ggarber/claudecam/tree/main/visiongraph/examples/getting_started/agent.py). Without `--source` it makes a 12 s test video first: 4 s of a still picture, then a moving test pattern.
+The whole file is [`examples/getting_started/agent.py`](https://github.com/ggarber/visiongraph/tree/main/examples/getting_started/agent.py). Without `--source` it makes a 12 s test video first: 4 s of a still picture, then a moving test pattern.
 
 ```python
 from PIL import ImageChops, ImageStat

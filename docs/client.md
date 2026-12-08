@@ -20,7 +20,7 @@ While nothing is detected, nothing leaves the machine. With no objects, every ch
 ## From the command line
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 visiongraph-client ws://server:8765                          # the default camera, looking for people
 visiongraph-client ws://server:8765 --objects person,dog --chunk 2 --buffer 6
 visiongraph-client ws://server:8765 --source video.mp4       # a file instead, read in real time (--fast: as fast as possible)

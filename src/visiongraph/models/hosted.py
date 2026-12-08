@@ -57,7 +57,7 @@ def parse_tool_calls(text):
 
 
 class HostedModel(Model):
-    """Qwen3.5 in this process, on cuda, mps or cpu (pip install visiongraph).
+    """Qwen3.5 in this process, on cuda, mps or cpu.
 
     Building it loads nothing: `prepare()` downloads (once, into the Hugging Face cache) and loads
     the weights, and the first call does it if nothing did before. A graph prepares it when it is

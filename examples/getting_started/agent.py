@@ -1,6 +1,6 @@
 """Getting started: a whole agent in one process, without a GPU or API keys.
 
-    pip install visiongraph                       # plus ffmpeg on PATH
+    pip install git+https://github.com/ggarber/visiongraph                       # plus ffmpeg on PATH
     python examples/getting_started/agent.py                  # makes a 12 s test video first
     python examples/getting_started/agent.py --source video.mp4
 

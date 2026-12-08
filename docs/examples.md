@@ -1,9 +1,9 @@
 # Examples
 
-The examples are in [`examples/`](https://github.com/ggarber/claudecam/tree/main/visiongraph/examples), one folder each. [`getting_started/agent.py`](getting-started.md) and [`memory/`](#memory) run in one process, without a GPU or an API key. Every other folder has a **`server.py`** that runs the agent's analysis and a **`client.py`** that records the camera, or a file with `--source video.mp4`, and sends it over a WebSocket. Start the server first:
+The examples are in [`examples/`](https://github.com/ggarber/visiongraph/tree/main/examples), one folder each. [`getting_started/agent.py`](getting-started.md) and [`memory/`](#memory) run in one process, without a GPU or an API key. Every other folder has a **`server.py`** that runs the agent's analysis and a **`client.py`** that records the camera, or a file with `--source video.mp4`, and sends it over a WebSocket. Start the server first:
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 python examples/<name>/server.py                    # listens on ws://0.0.0.0:8765 (--port to change)
 python examples/<name>/client.py                    # the default camera; --url ws://SERVER:8765, --source video.mp4
 ```
@@ -37,7 +37,7 @@ TransportNode (input) ─► DetectionNode ─► AgentNode ◄─ VisionNode
 - **Model:** one model serves vision and the agent: `HostedModel` (Qwen3.5-2B in this process) or `--model openai` (`OPENAI_API_KEY`). Building the graph loads it (and YOLO), before the server starts listening; the first run downloads them.
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 python examples/basic_agent/server.py                       # listens on ws://0.0.0.0:8765
 python examples/basic_agent/client.py --source video.mp4    # or the default camera
 ```
@@ -78,7 +78,7 @@ TransportNode ─► DetectionNode ─► AgentNode ─► PlanOnDetection ─�
 - **At the end:** the agent summarizes, as usual.
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 python examples/adaptive_vision/server.py                   # Qwen3.5-2B; --model rules needs no GPU, --model openai
 python examples/adaptive_vision/client.py --source video.mp4
 ```
@@ -117,7 +117,7 @@ The full loop, split between a camera and a GPU server:
 3. When the client stops, the same model decides whether to call a `send_alert` tool, which a `Notifier` throttles. The context lines, tool calls and answer go back to the client.
 
 ```bash
-pip install visiongraph                     # on both machines; the server downloads the models once
+pip install git+https://github.com/ggarber/visiongraph                     # on both machines; the server downloads the models once
 python examples/alert_on_person/server.py
 python examples/alert_on_person/client.py   # same as: visiongraph-client ws://127.0.0.1:8765 --objects person
 ```
@@ -125,7 +125,7 @@ python examples/alert_on_person/client.py   # same as: visiongraph-client ws://1
 Use `QWEN_MODEL_ID=Qwen/Qwen3.5-0.8B` on a small server. Without a GPU, use OpenAI for both: `--detector openai` (`OpenAIDetector`) and `--model openai` (`OpenAIModel`, for the VisionNode and the AgentNode), with the key in the environment ([credentials](models.md#credentials)):
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 OPENAI_API_KEY=... python examples/alert_on_person/server.py --detector openai --model openai
 ```
 
@@ -160,7 +160,7 @@ Counting people, with no model on the server:
 - The **server** is a node of its own, `Occupancy`. It counts the people in each chunk: the most "person" boxes in any one frame. It sends a context line per chunk ("nobody", "1 person", "2 people") and alerts through a `Notifier` when more than `--max-people` are in view. The Notifier drops near-duplicate alerts and stops after 3. At the end of the stream it answers with the totals.
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 python examples/occupancy/server.py --max-people 1      # alert when more than 1 person is in view
 python examples/occupancy/client.py --source video.mp4
 ```
@@ -205,7 +205,7 @@ No model is needed by default: a rule-based stand-in for a model uses only the t
 Two sessions in one process, without a GPU or an API key: the second remembers the first. See [Memory](memory.md).
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 python examples/memory/vector.py      # ChromaMemory: recall into <memories>, the remember tool, remember_session
 python examples/memory/facts.py       # memory with tools only: a JSON file of facts
 ```

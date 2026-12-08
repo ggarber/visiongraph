@@ -2,7 +2,7 @@
 .PHONY: test docs docs-serve
 
 test:
-	uv run --extra ws --extra http python -m unittest discover tests
+	uv run python -m unittest discover tests
 
 docs:            ## HTML into site/
 	uv run --group docs mkdocs build --strict

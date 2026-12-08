@@ -1,7 +1,7 @@
 site_name: VisionGraph
 site_description: Agents that watch video, as a graph of nodes
-repo_url: https://github.com/ggarber/claudecam
-edit_uri: edit/main/visiongraph/docs/
+repo_url: https://github.com/ggarber/visiongraph
+edit_uri: edit/main/docs/
 docs_dir: docs
 site_dir: site
 

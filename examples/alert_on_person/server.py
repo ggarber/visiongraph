@@ -2,7 +2,7 @@
 the same model decides whether to call a tool. The context lines, tool calls and answer go back to
 the client.
 
-    pip install visiongraph
+    pip install git+https://github.com/ggarber/visiongraph
     python examples/alert_on_person/server.py                        # listens on ws://0.0.0.0:8765
     OPENAI_API_KEY=... python examples/alert_on_person/server.py --detector openai --model openai   # no GPU
 

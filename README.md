@@ -13,12 +13,12 @@ VisionGraph only moves events between nodes. It knows nothing about HTTP, sessio
 ## Install
 
 ```bash
-pip install visiongraph
+pip install git+https://github.com/ggarber/visiongraph
 ```
 
 One install for everything: the graph, media input (camera, streams, ring buffer), the transport, the detectors (Laya, YOLO, OpenAI), the models (Qwen3.5 in-process, OpenAI), memory (Chroma) and notifications. It brings PyTorch, so it's a few GB; the models are only downloaded when first used.
 
-Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. Until it's on PyPI, install from this folder: `pip install -e ./visiongraph`.
+Python 3.10+, with `ffmpeg` and `ffprobe` on `PATH`. For development, clone it and `pip install -e .` (or `uv sync`). The `visiongraph` name on PyPI is a different project.
 
 **Start with [Getting started](docs/getting-started.md)**: a whole agent that runs without a GPU or an API key ([`examples/getting_started/agent.py`](examples/getting_started/agent.py)), and how to make it real.
 
@@ -69,7 +69,7 @@ The `VisionNode` and the `AgentNode` both take a `model`, and one instance can s
 
 ## Memory
 
-`AgentNode(model, ..., memory=ChromaMemory("memory/"))` keeps what it learns across sessions in [Chroma](https://www.trychroma.com), an open-source vector database running in-process (`pip install visiongraph`, no server or API key). Before it answers, the best matches for the session's timeline go into its prompt as `<memories>`; the model gets `remember` and `recall` tools; `remember_session=True` stores each session. Any store can implement `Memory`, or you can build memory from plain tools. See [docs/memory.md](docs/memory.md) and `examples/memory/`.
+`AgentNode(model, ..., memory=ChromaMemory("memory/"))` keeps what it learns across sessions in [Chroma](https://www.trychroma.com), an open-source vector database running in-process (no server or API key). Before it answers, the best matches for the session's timeline go into its prompt as `<memories>`; the model gets `remember` and `recall` tools; `remember_session=True` stores each session. Any store can implement `Memory`, or you can build memory from plain tools. See [docs/memory.md](docs/memory.md) and `examples/memory/`.
 
 ## One process
 
@@ -104,7 +104,7 @@ Each node takes one prompt, its system prompt, as in Pipecat's LLM step (one sys
 
 ## Two machines, the default client, and tracing
 
-- A **`TransportNode`** (`visiongraph.transport`, `pip install visiongraph`) connects a graph to a graph in another process over a WebSocket, forwarding events and media both ways. One agent can then run part on a camera (decode, detect) and part on a server (describe, plan). See [docs/transport.md](docs/transport.md) and `examples/distributed/`.
+- A **`TransportNode`** (`visiongraph.transport`) connects a graph to a graph in another process over a WebSocket, forwarding events and media both ways. One agent can then run part on a camera (decode, detect) and part on a server (describe, plan). See [docs/transport.md](docs/transport.md) and `examples/distributed/`.
 - **The default client** (`visiongraph-client ws://server:8765 --objects person,dog`, or `Client("ws://server:8765", objects=["person"]).run()`): MediaSource ► RingBuffer ► DetectionNode ► TransportNode. While nothing is detected it keeps the last 8 s and sends nothing; then it sends those 8 s and the live chunks until nothing has been seen for 15 s. See [docs/client.md](docs/client.md).
 - **`TRACE=1`** logs every event published in a graph, with its source, and every node that handles it. See [docs/tracing.md](docs/tracing.md).
 
@@ -135,7 +135,7 @@ make docs-serve    # live preview at http://127.0.0.1:8000
 No models, GPU or API keys needed (the media tests need ffmpeg):
 
 ```bash
-uv run --extra ws --extra http python -m unittest discover tests     # or: make test
+uv run python -m unittest discover tests     # or: make test
 ```
 
 ## License
