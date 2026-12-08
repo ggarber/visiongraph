@@ -1,0 +1,6 @@
+# Optional: `pre-commit install` runs ruff on every commit (CI runs it anyway).
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.0
+    hooks:
+      - id: ruff

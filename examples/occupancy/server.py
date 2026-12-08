@@ -10,7 +10,7 @@ Pair it with examples/occupancy/client.py, which sends its YOLO detections with 
 
 import argparse
 
-from visiongraph import ContextUpdate, DetectionResult, End, Graph, Node, AgentResult, fmt_time
+from visiongraph import AgentResult, ContextUpdate, DetectionResult, End, Graph, Node, fmt_time
 from visiongraph.agent import Context
 from visiongraph.notify import CallbackChannel, Notifier
 from visiongraph.transport import TransportNode

@@ -1,0 +1,36 @@
+name: Docs
+
+# Publishes https://visiongraph-docs.vercel.app when the docs change on main: the pages (docs/,
+# mkdocs.yml) or the docstrings the API reference is generated from (src/).
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "mkdocs.yml", "src/**", "pyproject.toml", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: docs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      # The Vercel project visiongraph-docs (team ggarbers-projects). Only the token is a secret.
+      VERCEL_ORG_ID: team_kU8Eqn3b5he7UtjiPTVWR7lW
+      VERCEL_PROJECT_ID: prj_Na41HhnaHPkC6npk0MW6qf9faQux
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: build (MkDocs, strict)
+        run: uv run --only-group docs mkdocs build --strict
+      - name: deploy site/ to Vercel (production)
+        if: env.VERCEL_TOKEN != ''
+        run: npx --yes vercel@66.5.0 deploy site --prod --yes --token "$VERCEL_TOKEN"
+      - name: no VERCEL_TOKEN secret
+        if: env.VERCEL_TOKEN == ''
+        run: echo "::warning::Docs built but not published. Add a VERCEL_TOKEN repository secret to publish them."

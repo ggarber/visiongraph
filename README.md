@@ -130,13 +130,14 @@ make docs          # HTML into site/   (uv run --group docs mkdocs build --stric
 make docs-serve    # live preview at http://127.0.0.1:8000
 ```
 
-## Tests
-
-No models, GPU or API keys needed (the media tests need ffmpeg):
+## Development
 
 ```bash
-uv run python -m unittest discover tests     # or: make test
+make check     # lint (ruff), unit tests, the examples end to end, docs, package: what CI runs
+make test      # only the unit tests: no models, GPU or API keys (the media tests need ffmpeg)
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and how docs and releases are published. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

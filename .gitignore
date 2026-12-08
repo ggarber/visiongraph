@@ -14,3 +14,5 @@ site/
 *.mov
 *.mkv
 recordings/
+.ruff_cache/
+dist/

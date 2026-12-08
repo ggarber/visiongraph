@@ -1,11 +1,31 @@
-# visiongraph tasks. The docs tools are in the "docs" dependency group (pyproject.toml).
-.PHONY: test docs docs-serve
+# visiongraph tasks. Tools come from the dependency groups in pyproject.toml (dev, docs).
+.PHONY: check lint fix test examples docs docs-serve build clean
 
-test:
+check: lint test examples docs build   ## everything CI runs
+
+lint:            ## ruff, plus every example and script compiles
+	uv run --only-group dev ruff check .
+	uv run python -m py_compile examples/*/*.py scripts/*.py
+
+fix:             ## apply ruff's safe fixes
+	uv run --only-group dev ruff check --fix .
+
+test:            ## unit tests: no GPU, models or API keys; the media tests need ffmpeg
 	uv run python -m unittest discover tests
 
+examples:        ## run the examples end to end (the OpenAI ones only with OPENAI_API_KEY)
+	uv run python scripts/run_examples.py
+
 docs:            ## HTML into site/
-	uv run --group docs mkdocs build --strict
+	uv run --only-group docs mkdocs build --strict
 
 docs-serve:      ## live preview at http://127.0.0.1:8000
-	uv run --group docs mkdocs serve
+	uv run --only-group docs mkdocs serve
+
+build:           ## sdist and wheel into dist/, checked
+	rm -rf dist
+	uv build
+	uv run --only-group dev twine check --strict dist/*
+
+clean:
+	rm -rf dist site

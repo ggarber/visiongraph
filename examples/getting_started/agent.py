@@ -17,7 +17,7 @@ import tempfile
 
 from PIL import ImageChops, ImageStat
 
-from visiongraph import ContextUpdate, DetectionResult, Graph, AgentResult, ToolResponse
+from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, ToolResponse
 from visiongraph.agent import AgentNode, Tool
 from visiongraph.detection import DetectionNode, Detector, Query
 from visiongraph.media import MediaSource
@@ -29,7 +29,7 @@ class MotionDetector(Detector):
 
     def detect(self, clip, query):
         diffs = [ImageStat.Stat(ImageChops.difference(a.convert("L"), b.convert("L"))).mean[0] / 255
-                 for a, b in zip(clip.frames, clip.frames[1:])]
+                 for a, b in zip(clip.frames, clip.frames[1:], strict=False)]
         p = min(1.0, 10 * max(diffs, default=0.0))
         return DetectionResult(detected=p >= query.threshold, probability=round(p, 4),
                          label_probabilities={"movement": round(p, 4), "nothing": round(1 - p, 4)},
@@ -43,7 +43,7 @@ class RuleModel(Model):
     def chat(self, messages, *, tools=None, **kw):
         if messages[-1]["role"] == "tool":
             return "I alerted the owner.", [], {"s": 0.0}
-        moving = [l for l in messages[-1]["content"].splitlines() if "movement" in l]
+        moving = [line for line in messages[-1]["content"].splitlines() if "movement" in line]
         if moving:
             return "", [{"id": "1", "name": "send_alert", "arguments": {"message": "Movement: " + moving[0]}}], {"s": 0}
         return "Nothing moved.", [], {"s": 0.0}

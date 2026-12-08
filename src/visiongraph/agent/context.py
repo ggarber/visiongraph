@@ -138,7 +138,7 @@ class Context:
     def lines(self):
         """Every line, in time order: the summary (if any), then each window's tagged lines."""
         with self._lock:
-            out = [l for i in sorted(self._lines) for l in self._lines[i].split("\n")]
+            out = [line for i in sorted(self._lines) for line in self._lines[i].split("\n")]
             if self.summary is not None:
                 out.insert(0, tag("summary", self.summary_span[0], self.summary_span[1], self.summary))
             return out

@@ -8,11 +8,11 @@ import tempfile
 import threading
 import unittest
 
-from visiongraph import (BATCH, REALTIME, DetectionResult, Graph, MediaSegment, ReleasedSegment, AgentResult)
+from visiongraph import BATCH, REALTIME, AgentResult, DetectionResult, Graph, MediaSegment, ReleasedSegment
 from visiongraph.client import Client
-from visiongraph.detection import Detector, DetectionNode
-from visiongraph.transport import TransportNode, codec, memory_pair
+from visiongraph.detection import DetectionNode, Detector
 from visiongraph.media import MediaSource, RingBuffer, camera_input
+from visiongraph.transport import TransportNode, codec, memory_pair
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 

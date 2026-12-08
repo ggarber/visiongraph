@@ -8,11 +8,21 @@ import unittest
 
 from PIL import Image
 
-from visiongraph import (Begin, ContextUpdate, DetectionResult, End, Graph, MediaSegment, Node, AgentResult, ToolResponse,
-                         VideoClip, VisionResult)
+from visiongraph import (
+    AgentResult,
+    Begin,
+    ContextUpdate,
+    DetectionResult,
+    End,
+    Graph,
+    MediaSegment,
+    Node,
+    ToolResponse,
+    VideoClip,
+    VisionResult,
+)
 from visiongraph.agent import AgentNode
-from visiongraph.transport import TransportNode, memory_pair
-from visiongraph.transport import codec
+from visiongraph.transport import TransportNode, codec, memory_pair
 
 try:
     import websockets  # noqa: F401

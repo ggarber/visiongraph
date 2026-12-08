@@ -59,7 +59,7 @@ class OpenAIModel(Model):
         try:
             import httpx
         except ImportError as e:
-            raise ImportError('OpenAIModel needs httpx: pip install git+https://github.com/ggarber/visiongraph') from e
+            raise ImportError('OpenAIModel needs httpx: pip install httpx') from e
         started = time.monotonic()
         resp = httpx.post(self.base_url + "/chat/completions", timeout=self.timeout_s,
                           headers={"Authorization": "Bearer " + self._key}, json=dict(body, model=self.model))

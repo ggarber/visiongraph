@@ -11,7 +11,7 @@ from PIL import Image
 
 from visiongraph import DetectionResult, Graph, MediaSegment, VideoClip
 from visiongraph.agent import AgentNode
-from visiongraph.detection import Detector, DetectionNode, LayaDetector, Query, YoloDetector
+from visiongraph.detection import DetectionNode, Detector, LayaDetector, Query, YoloDetector
 from visiongraph.memory import Memory
 from visiongraph.models import HostedModel, Model
 from visiongraph.vision import VisionNode

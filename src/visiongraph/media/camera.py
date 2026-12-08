@@ -28,7 +28,8 @@ def camera_input(device=None, platform=None):
         return ["-f", "v4l2", "-i", path]
     if platform.startswith("win"):
         if not device:
-            raise ValueError("on Windows, pass the camera's name as device (ffmpeg -list_devices true -f dshow -i dummy)")
+            raise ValueError("on Windows, pass the camera's name as device "
+                             "(ffmpeg -list_devices true -f dshow -i dummy)")
         return ["-f", "dshow", "-i", "video=%s" % device]
     raise ValueError("no default camera input for %s: pass input_args" % platform)
 
@@ -127,7 +128,7 @@ class MediaSource(Node):
     def _push_new(self, list_path, done):
         try:
             with open(list_path) as f:
-                lines = [l.strip() for l in f if l.strip()]
+                lines = [line.strip() for line in f if line.strip()]
         except FileNotFoundError:
             return done
         for line in lines[done:]:

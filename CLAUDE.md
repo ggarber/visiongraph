@@ -5,9 +5,12 @@ visiongraph: agents that watch video, as a graph of nodes. Read [README.md](READ
 ## Checks
 
 ```bash
-uv run python -m unittest discover tests      # no GPU or models; the media tests need ffmpeg
-uv run python -m py_compile examples/*/*.py
-make docs                                     # MkDocs, strict: HTML into site/
+make check       # all of the below: what CI runs (.github/workflows/ci.yml)
+make lint        # ruff (rules in pyproject.toml; no `ruff format`, the code keeps its own layout)
+make test        # unit tests: no GPU or models; the media tests need ffmpeg
+make examples    # scripts/run_examples.py: every example that needs no GPU, end to end
+make docs        # MkDocs, strict: HTML into site/
+make build       # sdist + wheel, twine check
 ```
 
 ## Rules
@@ -16,4 +19,7 @@ make docs                                     # MkDocs, strict: HTML into site/
 - **Conventional Commits:** `type(scope): summary`, imperative, lower case, no period. Breaking API changes use `!` and a `BREAKING CHANGE:` footer.
 - **Every change goes through a PR:** branch from `main`, `gh pr create`, wait for CI (`.github/workflows/ci.yml`), then `gh pr merge --squash --delete-branch`. Never push to `main` directly or merge red.
 - Never commit secrets, videos or `site/`.
-- The docs are deployed to https://visiongraph-docs.vercel.app (Vercel project `visiongraph-docs`): `make docs`, then deploy `site/` with `vercel deploy --prod`. Deploy only when asked.
+- **Docs** are published to https://visiongraph-docs.vercel.app by `.github/workflows/docs.yml` when `docs/`, `mkdocs.yml` or `src/` change on `main` (needs the `VERCEL_TOKEN` secret). Don't deploy by hand unless asked.
+- **Releases:** PyPI name `visiongraph-agents`, import name `visiongraph`. Bump `version` in `pyproject.toml` and `CHANGELOG.md`, merge, then push a tag `vX.Y.Z`; `.github/workflows/release.yml` publishes (trusted publishing). Tagging publishes to PyPI: only when asked.
+- **Examples:** a new one that runs without a GPU or an API key goes in `scripts/run_examples.py` too.
+- Keep `CHANGELOG.md` "Unreleased" current for user-visible changes.
