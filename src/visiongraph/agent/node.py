@@ -24,7 +24,16 @@ def _clean(text):
 
 # The user message the AgentNode sends by default: the timeline (the context's tagged lines), with a short
 # description of the tags. The system prompt is the one prompt you write; this part comes from the context.
+# PROMPT_TEMPLATE is for the default events (VisionResult only), DETECTION_PROMPT_TEMPLATE for an AgentNode
+# that also gets DetectionResult.
 PROMPT_TEMPLATE = (
+    "Timeline of the video, in time order. Each time window where something was found and described has a "
+    "<perception> line (what happens); start and end are mm:ss into the video, mode=\"batch\" windows were "
+    "recorded earlier and mode=\"realtime\" ones are live. <summary> covers older windows, <error> a window "
+    "that couldn't be analysed.\n"
+    "<timeline>\n{context}\n</timeline>"
+)
+DETECTION_PROMPT_TEMPLATE = (
     "Timeline of the video, in time order. Each time window has a <detection> line (what the object "
     "detector found) and, if something was found and described, a <perception> line (what happens); start "
     "and end are mm:ss into the video, mode=\"batch\" windows were recorded earlier and mode=\"realtime\" "
@@ -35,24 +44,36 @@ PROMPT_TEMPLATE = (
 MEMORIES_INTRO = "Memories from earlier sessions that may be relevant:\n"
 
 
+# The events an AgentNode can turn into context lines (`events`).
+EVENTS = (VisionResult, DetectionResult)
+
+
 def error_text(error):
     return "could not decode this segment" if isinstance(error.exception, ValueError) else "analysis failed"
 
 
 class AgentNode(Node):
-    """Adds one context line per segment: the detection, then (replacing it) the detection plus
-    the vision result, or what went wrong (`error_text`). Publishes ContextUpdate for each.
+    """Adds context lines per segment for the events it processes, and what went wrong
+    (`error_text`, always). Publishes ContextUpdate for each.
+
+    Events: `events` is the event types it turns into context lines, among VisionResult and
+    DetectionResult. By default only VisionResult: a <perception> line per described segment.
+    With `events=(VisionResult, DetectionResult)` every segment also gets a <detection> line (what
+    the detector found, also "nothing detected"), as an AgentNode without a VisionNode needs.
+    The default `prompt_template` follows: PROMPT_TEMPLATE for VisionResult only, else
+    DETECTION_PROMPT_TEMPLATE.
 
     Prompts: one, `system_prompt`, which says what the agent is for and what to do. Like Pipecat's
     LLM step (one `system_instruction`; the conversation comes from the context), the user message
-    is built from the context: `prompt_template` (keyword-only, advanced; default PROMPT_TEMPLATE)
+    is built from the context: `prompt_template` (keyword-only, advanced; default: see Events)
     filled with {context}, the timeline's tagged lines, and {memories} (see Memory).
 
     On End it runs the tool loop once: the system message, then the user message; each tool call
     is published as ToolRequest and ToolResponse (awaited, so subscribers see each one as it
     happens), and the final answer as AgentResult. The handlers and `respond()` are coroutines; the
     model and the tools are called synchronously. With `require_detection` (the default) it only
-    answers when some segment had a detection.
+    answers when some segment had a detection: a DetectionResult with `detected`, or (VisionResult
+    only) a VisionResult, whose `detection`, if it has one, was `detected`.
 
     Tools: `toolset` is a Toolset or an iterable of Tools (or None). The set is `node.tools` and can
     be changed at any time, from any thread, with node.tools.add / remove / update / clear: the tool
@@ -82,11 +103,18 @@ class AgentNode(Node):
         {kind: "session", time, graph}.
     Without a memory, nothing of this happens."""
 
-    def __init__(self, model, system_prompt, *, prompt_template=PROMPT_TEMPLATE, toolset=None, context=None,
-                 max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, error_text=error_text,
-                 memory=None, recall_k=5, memory_tools=True, remember_session=False, recall_chars=1500):
+    def __init__(self, model, system_prompt, *, events=(VisionResult,), prompt_template=None, toolset=None,
+                 context=None, max_turns=4, max_new_tokens=300, thinking=None, require_detection=True,
+                 error_text=error_text, memory=None, recall_k=5, memory_tools=True, remember_session=False,
+                 recall_chars=1500):
+        self.events = tuple(events)
+        unknown = [e for e in self.events if e not in EVENTS]
+        if unknown or not self.events:
+            raise ValueError("events must be some of VisionResult, DetectionResult, got %r" % (events,))
         self.model = model
         self.system_prompt = system_prompt
+        if prompt_template is None:
+            prompt_template = DETECTION_PROMPT_TEMPLATE if DetectionResult in self.events else PROMPT_TEMPLATE
         self.prompt_template = prompt_template
         self.tools = Toolset.of(toolset)
         self.context = context if context is not None else Context()
@@ -108,8 +136,10 @@ class AgentNode(Node):
                     self.tools.add(tool)
 
     def setup(self):
-        self.subscribe(DetectionResult, self.on_detection)
-        self.subscribe(VisionResult, self.on_vision)
+        if DetectionResult in self.events:
+            self.subscribe(DetectionResult, self.on_detection)
+        if VisionResult in self.events:
+            self.subscribe(VisionResult, self.on_vision)
         self.subscribe(Error, self.on_error)
         self.subscribe(End, self.on_end)
 
@@ -126,6 +156,8 @@ class AgentNode(Node):
         await self._line(d.segment, d.short(), "detection")
 
     async def on_vision(self, v):
+        if DetectionResult not in self.events:   # no DetectionResult to tell: the described segment counts
+            self.detected = self.detected or v.detection is None or bool(v.detection.detected)
         await self._line(v.segment, v.text, "perception")
 
     async def on_error(self, e):

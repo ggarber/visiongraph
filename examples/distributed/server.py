@@ -13,7 +13,7 @@ and OPENAI_MODEL). Set TRACE=1 to trace this side.
 import argparse
 import os
 
-from visiongraph import AgentResult, ContextUpdate, Graph, ToolResponse
+from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, ToolResponse, VisionResult
 from visiongraph.agent import AgentNode, Tool
 from visiongraph.models import Model
 from visiongraph.transport import TransportNode
@@ -54,7 +54,7 @@ def main():
     link = TransportNode("ws://%s:%d" % (args.host, args.port), server=True,
                          send=[ContextUpdate, ToolResponse, AgentResult])        # results go back to the client
     planner = AgentNode(model, "You watch a camera. Call send_alert if something was detected.",
-                        toolset=[alert],
+                        toolset=[alert], events=(VisionResult, DetectionResult),
                         require_detection=False)   # answer even when nothing was detected
     graph = Graph([link, planner], name="server")     # received detections reach the AgentNode's context
     print("server  listening on ws://%s:%d" % (args.host, args.port), flush=True)

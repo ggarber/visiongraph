@@ -22,6 +22,7 @@ from visiongraph import (
     VisionResult,
 )
 from visiongraph.agent import AgentNode
+from visiongraph.agent.node import EVENTS
 from visiongraph.transport import TransportNode, codec, memory_pair
 
 try:
@@ -103,7 +104,7 @@ def run_distributed(client_transport, server_transport):
     """Client: segments -> detections -> sent. Server: detections -> AgentNode -> AgentResult -> sent back."""
     llm = FakeModel()
     server_node = TransportNode(server_transport, server=True, send=[AgentResult, ContextUpdate])
-    llm_node = AgentNode(llm, "system")
+    llm_node = AgentNode(llm, "system", events=EVENTS)
     server = Graph([server_node, llm_node], name="server")
     client_node = TransportNode(client_transport, send=[DetectionResult, End])
     client = Graph([Detector(), client_node], name="client")

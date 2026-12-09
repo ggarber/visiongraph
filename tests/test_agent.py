@@ -5,7 +5,7 @@ import unittest
 
 from visiongraph import AgentResult, DetectionResult, Graph, MediaSegment, ToolResponse, VisionResult
 from visiongraph.agent import AgentNode, Tool, Toolset
-from visiongraph.agent.node import PROMPT_TEMPLATE
+from visiongraph.agent.node import DETECTION_PROMPT_TEMPLATE, EVENTS, PROMPT_TEMPLATE
 from visiongraph.data import ContextUpdate
 from visiongraph.models import parse_tool_calls
 
@@ -27,9 +27,9 @@ class FakeModel:
 
 
 class AgentNodeTest(unittest.TestCase):
-    def run_graph(self, llm, items, tools=()):
+    def run_graph(self, llm, items, tools=(), events=EVENTS):
         out = []
-        node = AgentNode(llm, "system", toolset=Toolset(tools))
+        node = AgentNode(llm, "system", toolset=Toolset(tools), events=events)
         g = Graph([node])
         for t in (ContextUpdate, ToolResponse, AgentResult):
             g.subscribe(t, out.append)
@@ -64,14 +64,46 @@ class AgentNodeTest(unittest.TestCase):
         node, _ = self.run_graph(llm, [detection(s0)])
         system, user = llm.prompts[0]
         self.assertEqual(system, {"role": "system", "content": "system"})   # exactly the one prompt
-        self.assertEqual(user["content"], PROMPT_TEMPLATE.format(context=node.context.text()))
+        self.assertEqual(user["content"], DETECTION_PROMPT_TEMPLATE.format(context=node.context.text()))
         self.assertIn('<timeline>\n<detection start="00:00" end="00:10" mode="batch">person (p=0.90)</detection>\n'
                       '</timeline>', user["content"])
         self.assertNotIn("system", user["content"])
 
+    def test_default_events_are_vision_only(self):
+        llm = FakeModel([("Nothing to do.", [])])
+        s0, s1 = MediaSegment(0, "batch", 0.0, 10.0), MediaSegment(1, "batch", 10.0, 20.0)
+        d1 = detection(s1)
+        node, out = self.run_graph(llm, [detection(s0, False), d1, VisionResult("A man waves.", s1, d1)],
+                                   events=(VisionResult,))
+        self.assertEqual(node.context.lines(),
+                         ['<perception start="00:10" end="00:20" mode="batch">A man waves.</perception>'])
+        self.assertEqual(llm.prompts[0][1]["content"], PROMPT_TEMPLATE.format(context=node.context.text()))
+        self.assertEqual(out[-1].text, "Nothing to do.")   # the described segment counts as a detection
+        self.assertEqual(AgentNode(None, "s").events, (VisionResult,))
+
+    def test_vision_only_needs_a_detected_vision_result_to_answer(self):
+        s0 = MediaSegment(0, "batch", 0.0, 10.0)
+        _, out = self.run_graph(FakeModel([]), [detection(s0)], events=(VisionResult,))
+        self.assertFalse(any(isinstance(o, AgentResult) for o in out))
+        _, out = self.run_graph(FakeModel([("Ok.", [])]), [VisionResult("A cat.", s0)], events=(VisionResult,))
+        self.assertEqual(out[-1].text, "Ok.")
+
+    def test_detection_only_events(self):
+        s0 = MediaSegment(0, "batch", 0.0, 10.0)
+        d0 = detection(s0)
+        node, _ = self.run_graph(FakeModel([("Ok.", [])]), [d0, VisionResult("A man waves.", s0, d0)],
+                                 events=(DetectionResult,))
+        self.assertEqual(node.context.lines(),
+                         ['<detection start="00:00" end="00:10" mode="batch">person (p=0.90)</detection>'])
+
+    def test_events_must_be_vision_or_detection(self):
+        for events in ((), (AgentResult,), ("vision",)):
+            with self.assertRaises(ValueError):
+                AgentNode(None, "s", events=events)
+
     def test_custom_prompt_template(self):
         llm = FakeModel([("Nothing to do.", [])])
-        node = AgentNode(llm, "system", prompt_template="Log:\n{context}\nAct.")
+        node = AgentNode(llm, "system", prompt_template="Log:\n{context}\nAct.", events=EVENTS)
         g = Graph([node])
         g.push(detection(MediaSegment(0, "batch", 0.0, 10.0)))
         g.close(5)
@@ -166,7 +198,10 @@ class DynamicToolsTest(unittest.TestCase):
         g = Graph([node])
         out = []
         g.subscribe(AgentResult, out.append)
-        g.push(detection(MediaSegment(0, "batch", 0.0, 10.0)))
+        seg = MediaSegment(0, "batch", 0.0, 10.0)
+        d = detection(seg)
+        g.push(d)
+        g.push(VisionResult("A man waves.", seg, d))
         g.close(5)
         return out[-1]
 

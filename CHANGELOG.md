@@ -7,6 +7,7 @@ All notable changes to visiongraph (on PyPI: `visiongraph-agents`). The format f
 ## Unreleased
 
 ### Changed
+- **Breaking:** `AgentNode(..., events=(VisionResult,))` chooses which results become context lines, and by default it is only `VisionResult`: the timeline has `<perception>` (and `<error>`) lines, no `<detection>` lines. Pass `events=(VisionResult, DetectionResult)` for the previous behaviour; an AgentNode without a `VisionNode` needs it. The default prompt template follows (`PROMPT_TEMPLATE` for vision only, `DETECTION_PROMPT_TEMPLATE` with detections), and `require_detection` counts a described segment as a detection when `DetectionResult` isn't in `events`.
 - **Breaking:** `ObjectDetectionNode` is merged into `DetectionNode`. `DetectionNode(query, detector=None, ...)` takes a `Query` or object names (`"person, dog"`), defaults to `YoloDetector()`, and its `threshold` overrides the query's.
 - The PyPI distribution is named `visiongraph-agents` (the import name stays `visiongraph`).
 
