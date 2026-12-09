@@ -16,6 +16,7 @@ import tempfile
 
 from common import run_session, test_video
 
+from visiongraph import DetectionResult, VisionResult
 from visiongraph.agent import AgentNode
 from visiongraph.memory import ChromaMemory
 from visiongraph.models import Model
@@ -44,7 +45,8 @@ def main():
         for name in ("monday", "tuesday"):
             print("session", name, "| memories stored:", len(memory))
             agent = AgentNode(RuleModel(), "You watch a camera. Remember what matters for later.",
-                              memory=memory, recall_k=3, remember_session=True)
+                              memory=memory, recall_k=3, remember_session=True,
+                              events=(VisionResult, DetectionResult))   # no VisionNode: the detections are the timeline
             run_session(name, video, agent, workdir)
             for item in agent.recalled:
                 print("  recalled (score %.2f): %s" % (item.score, item.text.replace("\n", " ")[:90]))

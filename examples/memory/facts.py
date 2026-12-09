@@ -15,6 +15,7 @@ import tempfile
 
 from common import run_session, test_video
 
+from visiongraph import DetectionResult, VisionResult
 from visiongraph.agent import AgentNode, Tool
 from visiongraph.models import Model
 
@@ -89,7 +90,8 @@ def main():
         for name in ("monday", "tuesday"):
             print("session", name)
             system = "You watch a camera. Known facts:\n%s" % store.prompt()
-            agent = AgentNode(RuleModel(), system, toolset=store.tools())
+            agent = AgentNode(RuleModel(), system, toolset=store.tools(),
+                              events=(VisionResult, DetectionResult))   # no VisionNode: the detections are the timeline
             run_session(name, video, agent, workdir)
         print("facts.json:", store.load())
     finally:

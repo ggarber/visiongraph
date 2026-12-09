@@ -22,7 +22,7 @@ import threading
 
 from PIL import ImageChops, ImageStat
 
-from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, ToolResponse
+from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, ToolResponse, VisionResult
 from visiongraph.agent import AgentNode, Tool, Toolset
 from visiongraph.detection import DetectionNode, Detector
 from visiongraph.models import Model
@@ -120,7 +120,7 @@ def main():
                          send=[ContextUpdate, ToolResponse, AgentResult])
     planner = AgentNode(model, "You guard a house. If something moved, make sure the alarm system is armed, then "
                              "sound the alarm. If nothing moved, answer without calling a tool.",
-                        toolset=alarm.tools,
+                        toolset=alarm.tools, events=(VisionResult, DetectionResult),
                         require_detection=False, max_turns=4)
     graph = Graph([
         link,                                                             # the client's chunks arrive here

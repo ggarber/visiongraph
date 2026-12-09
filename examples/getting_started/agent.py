@@ -17,7 +17,7 @@ import tempfile
 
 from PIL import ImageChops, ImageStat
 
-from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, ToolResponse
+from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, ToolResponse, VisionResult
 from visiongraph.agent import AgentNode, Tool
 from visiongraph.detection import DetectionNode, Detector, Query
 from visiongraph.media import MediaSource
@@ -72,7 +72,8 @@ def main():
         camera,
         DetectionNode(Query(criteria={"movement": "the picture moves", "nothing": "a still picture"},
                             targets=["movement"], threshold=0.1), MotionDetector()),
-        AgentNode(RuleModel(), "You watch a camera. Call send_alert if something moved.", toolset=[alert]),
+        AgentNode(RuleModel(), "You watch a camera. Call send_alert if something moved.", toolset=[alert],
+                  events=(VisionResult, DetectionResult)),   # no VisionNode: the detections are the timeline
     ])
     graph.subscribe(ContextUpdate, lambda u: print("context", u.line))
     graph.subscribe(ToolResponse, lambda r: print("tool   ", r.name, "->", r.result))

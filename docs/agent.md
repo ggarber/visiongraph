@@ -11,23 +11,23 @@ alert = Tool("send_alert", "Notify the owner.", {"type": "object", "properties":
 AgentNode(HostedModel(), "You watch a camera. Call send_alert if a person is there.", toolset=[alert])
 ```
 
-`AgentNode(model, system_prompt, *, toolset=None, context=None, max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, memory=None, recall_k=5, memory_tools=True, remember_session=False, prompt_template=...)`
+`AgentNode(model, system_prompt, *, events=(VisionResult,), toolset=None, context=None, max_turns=4, max_new_tokens=300, thinking=None, require_detection=True, memory=None, recall_k=5, memory_tools=True, remember_session=False, prompt_template=...)`
 
 - **One prompt.** `system_prompt` is the only prompt you write: what the agent is for, what to do and when to call which tool. It follows Pipecat's approach to its LLM step: one system instruction, and the conversation comes from the context. The user message is built from the [context](#context): the timeline inside `<timeline>`, after a short description of the tags, then the [memories](memory.md) when memory is on:
 
-        Timeline of the video, in time order. Each time window has a <detection> line (...)
+        Timeline of the video, in time order. Each time window where something was found (...)
         <timeline>
-        <detection start="00:00" end="00:04" mode="realtime">person (p=0.91)</detection>
         <perception start="00:00" end="00:04" mode="realtime">A man in a red coat rings the bell.</perception>
         </timeline>
 
-- It **keeps the context**. For each segment it adds a `<detection>` line, then a `<perception>` line once the `VisionResult` arrives, or an `<error>` line if something went wrong. It publishes a `ContextUpdate` for each change.
+- It **keeps the context**. For each described segment it adds a `<perception>` line once the `VisionResult` arrives, or an `<error>` line if something went wrong. It publishes a `ContextUpdate` for each change.
+- **`events`** says which results become context lines: `(VisionResult,)` by default, or `(VisionResult, DetectionResult)` to also add a `<detection>` line for every segment (what the detector found, also "nothing detected"), before its `<perception>` line. An AgentNode without a `VisionNode` needs `DetectionResult` in `events`, or its timeline stays empty. The default prompt template follows `events` (`PROMPT_TEMPLATE`, or `DETECTION_PROMPT_TEMPLATE` with detections). `<error>` lines are always added.
 - On **`End`** (published by the graph when the stream ends, see [Concepts](concepts.md#lifecycle)) it runs the **tool loop** once:
     1. The system message (the system prompt) and the user message (the timeline) go to `model.chat(...)`.
     2. Each tool call is published as `ToolRequest`, run, and published as `ToolResponse`; the result goes back to the model.
     3. This repeats for up to `max_turns`. The final answer is published as a `AgentResult` with its tool calls and stats.
 - A call already made with the same arguments isn't run again. Small models tend to repeat a call every turn.
-- With `require_detection` (the default), it only answers when some segment had a detection.
+- With `require_detection` (the default), it only answers when some segment had a detection: a `DetectionResult` with `detected`, or, without `DetectionResult` in `events`, a `VisionResult` (whose `detection`, if any, was `detected`).
 - `thinking` is passed to the model on every turn (`None`: the model's default).
 - `memory`, `recall_k`, `memory_tools`, `remember_session`: what it keeps across sessions, see [Memory](memory.md).
 

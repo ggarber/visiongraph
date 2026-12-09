@@ -28,7 +28,7 @@ you can see the prompt change.
 import argparse
 import logging
 
-from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, Node, ToolResponse
+from visiongraph import AgentResult, ContextUpdate, DetectionResult, Graph, Node, ToolResponse, VisionResult
 from visiongraph.agent import AgentNode, Tool
 from visiongraph.detection import DetectionNode, Query, YoloDetector
 from visiongraph.models import HostedModel, Model, OpenAIModel
@@ -110,7 +110,8 @@ def main():
             "type": "string", "description": "Short instructions for the vision model: what to describe."}},
          "required": ["instructions"]},
         set_vision_focus)
-    agent = AgentNode(model, AGENT_PROMPT, toolset=[focus_tool])
+    agent = AgentNode(model, AGENT_PROMPT, toolset=[focus_tool],
+                      events=(VisionResult, DetectionResult))   # it plans on detections: they go in its context
 
     link = TransportNode("ws://%s:%d" % (args.host, args.port), server=True,
                          send=[ContextUpdate, ToolResponse, AgentResult])

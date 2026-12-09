@@ -43,7 +43,7 @@ The model must be thread-safe: `describe` runs on a worker thread while the `Age
 
 ## Skipping while busy
 
-With `skip_if_busy=True` (the default), a detected segment that arrives while the previous description is still in progress is **skipped**: it keeps its `<detection>` line in the agent's timeline but gets no `<perception>`. The node logs a warning (logger `visiongraph.vision.node`) and counts it in `node.skipped`:
+With `skip_if_busy=True` (the default), a detected segment that arrives while the previous description is still in progress is **skipped**: it gets no `<perception>` line in the agent's timeline (only its `<detection>` line, if the AgentNode takes `DetectionResult`). The node logs a warning (logger `visiongraph.vision.node`) and counts it in `node.skipped`:
 
 ```
 WARNING:visiongraph.vision.node:VisionNode skipped segment #2 (00:08-00:12): still describing segment #1 (00:04-00:08)

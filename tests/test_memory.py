@@ -8,6 +8,7 @@ import unittest
 
 from visiongraph import AgentResult, DetectionResult, Graph, MediaSegment
 from visiongraph.agent import AgentNode, Tool
+from visiongraph.agent.node import EVENTS
 from visiongraph.memory import Memory, MemoryItem
 
 try:
@@ -65,7 +66,7 @@ class AgentMemoryTest(unittest.TestCase):
     def test_recall_goes_into_the_prompt(self):
         memory = ListMemory(["The person who visits daily is the postman.", "The garden gate squeaks."])
         model = ScriptedModel([("The postman again.", [])])
-        node = AgentNode(model, "system", memory=memory, recall_k=1)
+        node = AgentNode(model, "system", events=EVENTS, memory=memory, recall_k=1)
         run(node)
         user = model.prompts[0][1]["content"]
         self.assertTrue(user.startswith("Timeline of the video"))   # the default template
@@ -78,7 +79,7 @@ class AgentMemoryTest(unittest.TestCase):
     def test_memories_placeholder_in_the_template(self):
         memory = ListMemory(["A person delivered a parcel."])
         model = ScriptedModel([("ok", [])])
-        run(AgentNode(model, "system", prompt_template="{memories}\nNow:\n{context}", memory=memory))
+        run(AgentNode(model, "system", events=EVENTS, prompt_template="{memories}\nNow:\n{context}", memory=memory))
         self.assertTrue(model.prompts[0][1]["content"].startswith("<memories>"))
 
     def test_tools_remember_and_recall(self):
@@ -88,7 +89,7 @@ class AgentMemoryTest(unittest.TestCase):
             ("", [{"id": "2", "name": "recall", "arguments": {"query": "red coat"}}]),
             ("Done.", []),
         ])
-        node = AgentNode(model, "system", memory=memory, toolset=[Tool("send_alert", "", {"type": "object"},
+        node = AgentNode(model, "system", events=EVENTS, memory=memory, toolset=[Tool("send_alert", "", {"type": "object"},
                                                                       lambda a: {})])
         result = run(node)
         self.assertEqual(model.offered[0], ["recall", "remember", "send_alert"])
@@ -99,15 +100,15 @@ class AgentMemoryTest(unittest.TestCase):
 
     def test_memory_tools_off_and_own_tool_kept(self):
         mine = Tool("remember", "mine", {"type": "object"}, lambda a: {"mine": True})
-        node = AgentNode(ScriptedModel([]), "system", memory=ListMemory(), toolset=[mine])
+        node = AgentNode(ScriptedModel([]), "system", events=EVENTS, memory=ListMemory(), toolset=[mine])
         self.assertIs(node.tools.get("remember"), mine)            # not replaced
         self.assertIn("recall", node.tools)
-        node = AgentNode(ScriptedModel([]), "system", memory=ListMemory(), memory_tools=False)
+        node = AgentNode(ScriptedModel([]), "system", events=EVENTS, memory=ListMemory(), memory_tools=False)
         self.assertEqual(node.tools.names(), [])
 
     def test_remember_session(self):
         memory = ListMemory()
-        run(AgentNode(ScriptedModel([("A person came to the door.", [])]), "system", memory=memory,
+        run(AgentNode(ScriptedModel([("A person came to the door.", [])]), "system", events=EVENTS, memory=memory,
                       remember_session=True, memory_tools=False))
         (item,) = memory.items
         self.assertIn("Session answer: A person came to the door.", item.text)
@@ -117,7 +118,7 @@ class AgentMemoryTest(unittest.TestCase):
 
     def test_without_memory_nothing_changes(self):
         model = ScriptedModel([("ok", [])])
-        node = AgentNode(model, "system", prompt_template="{context}")
+        node = AgentNode(model, "system", events=EVENTS, prompt_template="{context}")
         run(node)
         self.assertEqual(model.prompts[0][1]["content"],
                          '<detection start="00:00" end="00:04" mode="realtime">person (p=0.90)</detection>')
@@ -130,7 +131,7 @@ class AgentMemoryTest(unittest.TestCase):
 
         model = ScriptedModel([("ok", [])])
         with self.assertLogs("visiongraph.agent.node", level="ERROR"):
-            result = run(AgentNode(model, "system", memory=Broken(), memory_tools=False))
+            result = run(AgentNode(model, "system", events=EVENTS, memory=Broken(), memory_tools=False))
         self.assertEqual(result.text, "ok")
         self.assertNotIn("<memories>", model.prompts[0][1]["content"])
 
@@ -171,7 +172,7 @@ class ChromaMemoryTest(unittest.TestCase):
         memory.clear()
         memory.add("The person at the door around 9 is the postman.")
         model = ScriptedModel([("The postman.", [])])
-        run(AgentNode(model, "system", memory=memory, memory_tools=False))
+        run(AgentNode(model, "system", events=EVENTS, memory=memory, memory_tools=False))
         self.assertIn("postman", model.prompts[0][1]["content"])
 
 

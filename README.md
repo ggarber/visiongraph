@@ -30,7 +30,7 @@ MediaSource / StreamSource: a camera, a file or fMP4 bytes -> MediaSegment, push
 Graph (one dispatch thread, running an asyncio loop):
   Begin          (from the graph, first)
   MediaSegment   -> DetectionNode -> VideoClip (await segment.decode()), then DetectionResult (.clip set)
-  DetectionResult      -> AgentNode     (adds the segment's <detection> line) -> ContextUpdate
+  DetectionResult      -> AgentNode     (with events=(VisionResult, DetectionResult): the segment's <detection> line) -> ContextUpdate
   DetectionResult      -> VisionNode    (only if detected, not while busy; model.describe in the background) -> VisionResult (queued)
   VisionResult   -> AgentNode     (adds the <perception> line) -> ContextUpdate
   End            -> AgentNode     (from graph.end() / close(), after the background work; tool loop with model.chat) -> ToolRequest, ToolResponse, AgentResult
